@@ -1,0 +1,113 @@
+// Reference tables ported verbatim from Tideline.dc.html's embedded logic.
+import type { LegKey, Milestone, Severity, SourceName, TransportMode } from './types';
+
+export const DAY = 86_400_000;
+/** Fixed "now" the sample dataset's relative dates are computed against. */
+export const NOW = new Date('2026-08-03T05:50:00Z');
+
+export const MS: Milestone[] = [
+  { key: 'booked', leg: 'origin', plain: 'Booking confirmed', tech: 'BOOKING CONFIRMED', src: 'Carrier' },
+  { key: 'empty_out', leg: 'origin', plain: 'Empty container picked up', tech: 'EMPTY DISPATCH', src: 'Depot' },
+  { key: 'gate_in', leg: 'origin', plain: 'Gated in at origin port', tech: 'FULL GATE-IN AT POL', src: 'Terminal' },
+  { key: 'loaded', leg: 'origin', plain: 'Loaded on board', tech: 'LOADED ON VESSEL', src: 'Terminal' },
+  { key: 'departed', leg: 'ocean1', plain: 'Sailed from origin', tech: 'VESSEL DEPARTURE POL', src: 'AIS' },
+  { key: 'ts_arrive', leg: 'ts', plain: 'Arrived at transshipment hub', tech: 'VESSEL ARRIVAL T/S', src: 'AIS' },
+  { key: 'ts_discharge', leg: 'ts', plain: 'Discharged for transshipment', tech: 'DISCHARGED AT T/S', src: 'Terminal' },
+  { key: 'ts_load', leg: 'ts', plain: 'Loaded on connecting vessel', tech: 'LOADED ON VESSEL T/S', src: 'Terminal' },
+  { key: 'ts_depart', leg: 'ts', plain: 'Sailed from transshipment hub', tech: 'VESSEL DEPARTURE T/S', src: 'AIS' },
+  { key: 'pod_arrive', leg: 'ocean2', plain: 'Vessel arrives destination', tech: 'VESSEL ARRIVAL POD', src: 'Carrier' },
+  { key: 'discharged', leg: 'pod', plain: 'Discharged at destination', tech: 'DISCHARGED AT POD', src: 'Terminal' },
+  { key: 'customs', leg: 'pod', plain: 'Customs cleared', tech: 'CUSTOMS RELEASE / BOE', src: 'Broker' },
+  { key: 'available', leg: 'pod', plain: 'Available for pickup', tech: 'AVAILABLE FOR DELIVERY', src: 'Terminal' },
+  { key: 'rail_load', leg: 'inland', plain: 'Loaded on rail', tech: 'RAIL LOADED AT POD', src: 'Rail' },
+  { key: 'rail_arrive', leg: 'inland', plain: 'Arrived at inland depot', tech: 'RAIL ARRIVAL ICD', src: 'Rail' },
+  { key: 'gate_out', leg: 'inland', plain: 'Delivered to consignee', tech: 'GATE-OUT FULL', src: 'Depot' },
+  { key: 'empty_in', leg: 'empty', plain: 'Empty returned to depot', tech: 'EMPTY RETURN', src: 'Depot' },
+];
+
+export const OFF = [0, 3, 5, 7, 7.4, 14, 14.6, 16, 16.7, 25, 25.5, 27, 27.3, 29, 32, 33, 36];
+
+export const IDX: Record<string, number> = {};
+MS.forEach((m, i) => {
+  IDX[m.key] = i;
+});
+
+export const LEGS: Record<LegKey, { label: string; mode: TransportMode }> = {
+  origin: { label: 'Origin', mode: 'port' },
+  ocean1: { label: 'Ocean leg', mode: 'ship' },
+  ts: { label: 'Transshipment', mode: 'port' },
+  ocean2: { label: 'Ocean leg', mode: 'ship' },
+  pod: { label: 'Destination port', mode: 'port' },
+  inland: { label: 'Inland rail', mode: 'rail' },
+  empty: { label: 'Empty return', mode: 'truck' },
+};
+
+export const MODE_ICON: Record<TransportMode, string> = {
+  port: 'M3.5 16.5h13M6 16.5V6.5h9M6 6.5 9.5 4M12.5 6.5v3.5M11 10h3',
+  ship: 'M3.5 11.5h13l-1.8 5H5.3zM10 11.5V4.5M10 5l4 2-4 1.8',
+  rail: 'M6.5 3.5h7v8h-7zM7 11.5 5 16.5M13 11.5l2 5M8.5 16.5h3M8.5 6.5h3',
+  truck: 'M2.5 6h8.5v7H2.5zM11 8.5h3.5L17 11.5V13h-6zM5.5 15.5a1.4 1.4 0 1 0 0-.01M13.5 15.5a1.4 1.4 0 1 0 0-.01',
+};
+
+export const OWNER: Record<string, string> = {
+  MSCU: 'MSC', MEDU: 'MSC', MSMU: 'MSC', MAEU: 'Maersk', MRKU: 'Maersk', FCIU: 'Maersk',
+  SUDU: 'Hamburg Süd', HLXU: 'Hapag-Lloyd', HLBU: 'Hapag-Lloyd', TGHU: 'ONE', TCLU: 'ONE',
+  NYKU: 'ONE', CMAU: 'CMA CGM', BMOU: 'CMA CGM', EGHU: 'Evergreen', EISU: 'Evergreen',
+  OOLU: 'OOCL', OOCU: 'OOCL', CSNU: 'COSCO', CBHU: 'COSCO',
+};
+
+export const CARRIERS: Record<string, { name: string; bg: string; fg: string }> = {
+  MSC: { name: 'MSC', bg: '#0B2E6F', fg: '#fff' },
+  MAEU: { name: 'Maersk', bg: '#0C4A8F', fg: '#fff' },
+  HLC: { name: 'Hapag-Lloyd', bg: '#0A4F35', fg: '#fff' },
+  ONE: { name: 'ONE', bg: '#A6186B', fg: '#fff' },
+  CMA: { name: 'CMA CGM', bg: '#12315E', fg: '#fff' },
+  EMC: { name: 'Evergreen', bg: '#0E5C3A', fg: '#fff' },
+  OOCL: { name: 'OOCL', bg: '#1F3C6E', fg: '#fff' },
+  COS: { name: 'COSCO', bg: '#8A1A22', fg: '#fff' },
+  SUD: { name: 'Hamburg Süd', bg: '#8C1F2F', fg: '#fff' },
+};
+
+export const STATUS: Record<string, { bg: string; fg: string; bd: string }> = {
+  Booked: { bg: '#EEE0C0', fg: '#6B5D3E', bd: '#DAC69A' },
+  'At origin': { bg: '#EEF2F6', fg: '#3F5A73', bd: '#D7E1EB' },
+  'On water': { bg: '#E6F1EE', fg: '#316F64', bd: '#C7DFDA' },
+  Transshipment: { bg: '#E9F1F6', fg: '#215F82', bd: '#CBE2ED' },
+  'At port': { bg: '#EAF0F7', fg: '#2A5E90', bd: '#CFDFEF' },
+  'On rail': { bg: '#FBF3DE', fg: '#8A6410', bd: '#EEDFB4' },
+  Delivered: { bg: '#EDF4EC', fg: '#3D6B41', bd: '#D5E5D3' },
+  Complete: { bg: '#F2F1EC', fg: '#8C7F60', bd: '#DFCBA0' },
+};
+
+export const SEV: Record<Severity, { bg: string; fg: string; bd: string; dot: string }> = {
+  critical: { bg: '#FBEAE7', fg: '#A82C1F', bd: '#F0C9C2', dot: '#C4372A' },
+  warn: { bg: '#FDF3E4', fg: '#8A5A10', bd: '#EFDCBA', dot: '#D08A16' },
+  info: { bg: '#EDF1F6', fg: '#3E5B77', bd: '#D8E2EC', dot: '#5C7C9B' },
+};
+
+export const SRC: Record<SourceName, { bg: string; fg: string }> = {
+  Carrier: { bg: '#EEF2F6', fg: '#3F5A73' },
+  Terminal: { bg: '#F1EEF7', fg: '#57468A' },
+  AIS: { bg: '#E6F1EE', fg: '#316F64' },
+  Rail: { bg: '#FBF3DE', fg: '#8A6410' },
+  Depot: { bg: '#EEE0C0', fg: '#6B5D3E' },
+  Broker: { bg: '#FDF0EA', fg: '#9A5220' },
+};
+
+export const SPINE: Array<{ name: string; upto: string }> = [
+  { name: 'Origin', upto: 'loaded' },
+  { name: 'Ocean', upto: 'departed' },
+  { name: 'Transshipment', upto: 'ts_depart' },
+  { name: 'Port', upto: 'available' },
+  { name: 'Inland', upto: 'gate_out' },
+  { name: 'Empty return', upto: 'empty_in' },
+];
+
+export const CRUMB: Record<string, string> = {
+  add: 'Track',
+  dashboard: 'Tracking history',
+  detail: 'Container detail',
+  exceptions: 'Exceptions',
+  map: 'Live map',
+  share: 'Shared link',
+};

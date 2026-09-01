@@ -1,0 +1,107 @@
+// Smoke tests proving each screen actually RENDERS without throwing — tsc and
+// eslint only prove the code compiles and lints, neither renders anything, so
+// neither would have caught a runtime-only defect (e.g. a bad property access
+// on a happy-path branch tsc's `!` assertions had already trusted).
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router';
+import { describe, expect, it } from 'vitest';
+import { DetailPage } from './DetailPage';
+import { ExceptionsPage } from './ExceptionsPage';
+import { HistoryPage } from './HistoryPage';
+import { MapPage } from './MapPage';
+import { SharePage } from './SharePage';
+import { TrackingShell } from './TrackingShell';
+import { TrackPage } from './TrackPage';
+
+function renderAt(path: string, element: React.ReactElement, routePath = path): void {
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path={routePath} element={element} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+describe('tracking screens', () => {
+  it('renders the track/add landing page', () => {
+    renderAt('/', <TrackPage />);
+    expect(screen.getByText(/Track any container\./)).toBeInTheDocument();
+  });
+
+  it('renders the tracking history dashboard with sample rows', () => {
+    renderAt('/history', <HistoryPage />);
+    expect(screen.getByRole('heading', { name: 'Tracking history' })).toBeInTheDocument();
+    expect(screen.getAllByText('MSCU 731 4020').length).toBeGreaterThan(0);
+  });
+
+  it('renders a container detail page for a known id', () => {
+    renderAt('/tracking/c1', <DetailPage />, '/tracking/:id');
+    expect(screen.getByText('MSCU 731 4020')).toBeInTheDocument();
+    expect(screen.getByText('Container lifecycle')).toBeInTheDocument();
+  });
+
+  it('renders the exceptions screen grouped by severity', () => {
+    renderAt('/exceptions', <ExceptionsPage />);
+    expect(screen.getByRole('heading', { name: 'Exceptions' })).toBeInTheDocument();
+    expect(screen.getByText('Critical')).toBeInTheDocument();
+  });
+
+  it('renders the live map screen', () => {
+    renderAt('/map', <MapPage />);
+    expect(screen.getByText('ON THE WATER')).toBeInTheDocument();
+  });
+
+  it('renders the public share preview', () => {
+    renderAt('/share', <SharePage />);
+    expect(screen.getByText('Your container is on the water')).toBeInTheDocument();
+  });
+
+  it('renders the persistent shell with its nav and outlet content', () => {
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <Routes>
+          <Route element={<TrackingShell />}>
+            <Route index element={<div>outlet content</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByText('TIDELINE')).toBeInTheDocument();
+    expect(screen.getByText('outlet content')).toBeInTheDocument();
+  });
+
+  it('expands a multi-source reconciliation panel and switches the lifecycle tab', async () => {
+    const user = userEvent.setup();
+    renderAt('/tracking/c1', <DetailPage />, '/tracking/:id');
+
+    // c1's "Sailed from origin" milestone carries recon data (AIS vs Carrier).
+    const reconToggle = screen.getByRole('button', { name: /2 sources/ });
+    await user.click(reconToggle);
+    expect(screen.getByText('Reported by 2 sources')).toBeInTheDocument();
+    expect(screen.getByText('used as truth')).toBeInTheDocument();
+
+    // Switching to "Milestones" hides inserted waypoint/berth notes, not the
+    // official milestone the recon panel is attached to — it should survive.
+    await user.click(screen.getByRole('button', { name: 'Milestones' }));
+    expect(screen.getByText('Reported by 2 sources')).toBeInTheDocument();
+  });
+
+  it('filters the header search results as the user types', async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <Routes>
+          <Route element={<TrackingShell />}>
+            <Route index element={<div>outlet content</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await user.type(screen.getByPlaceholderText(/Search container/), 'MSCU7314020');
+    expect(await screen.findByText(/match.*for/)).toBeInTheDocument();
+    expect(screen.getAllByText('MSCU 731 4020').length).toBeGreaterThan(0);
+  });
+});

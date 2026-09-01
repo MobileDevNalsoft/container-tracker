@@ -1,0 +1,87 @@
+// Proves the live detail page's full chain renders: container lookup ->
+// vessel-name resolution -> map iframe pointed at the real lat/lon.
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
+import { setupServer } from 'msw/node';
+import { MemoryRouter, Route, Routes } from 'react-router';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { LiveDetailPage } from './LiveDetailPage';
+
+// happy-dom actually performs the network fetch for a mounted <iframe src>,
+// same-origin or not. Leaving /voyage-map.html unhandled means that fetch
+// gets aborted mid-flight when the test unmounts (cleanup()) while MSW's
+// node interceptor is watching it — which crashes the worker at the
+// libuv level (a real bug in that interaction, not in this app's code).
+// Giving it a trivial 200 lets the fetch resolve normally instead.
+const server = setupServer(http.get('http://localhost:3000/voyage-map.html', () => HttpResponse.text('<html></html>')));
+
+function renderAt(path: string): void {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/live/:shippingLine/:no" element={<LiveDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+describe('LiveDetailPage', () => {
+  beforeAll(() => {
+    server.listen({ onUnhandledRequest: 'error' });
+  });
+  afterEach(() => {
+    server.resetHandlers();
+  });
+  afterAll(() => {
+    server.close();
+  });
+
+  it('resolves the container, resolves the vessel position, and points the map at it', async () => {
+    server.use(
+      http.get('http://localhost:3000/jsoncargo-api/api/v1/containers/:no/', () =>
+        HttpResponse.json({
+          data: {
+            container_status: 'Empty received at CY',
+            last_vessel_name: 'MSC ALIYA',
+            loading_port: 'Aliaga, TR',
+            discharging_port: 'Jeddah, SA',
+          },
+        }),
+      ),
+      http.get('http://localhost:3000/jsoncargo-api/api/v1/vessel/finder', () =>
+        HttpResponse.json({ data: [{ uuid: 'u-1', name: 'MSC ALIYA', imo: '9842097' }], pagination: { total: 1 } }),
+      ),
+      http.get('http://localhost:3000/jsoncargo-api/api/v1/vessel/basic', () =>
+        HttpResponse.json({ data: { name: 'MSC ALIYA', imo: '9842097', lat: 14.774303, lon: -62.526375, speed: 16.8 } }),
+      ),
+    );
+
+    renderAt('/live/MSC/BMOU2118524');
+
+    expect(await screen.findByText('Empty received at CY')).toBeInTheDocument();
+    expect(screen.getByText('Aliaga, TR')).toBeInTheDocument();
+
+    const iframe = await screen.findByTitle('Live vessel position');
+    const src = iframe.getAttribute('src') ?? '';
+    expect(src).toContain('lat=14.774303');
+    expect(src).toContain('lon=-62.526375');
+    expect(src).toContain('name=MSC+ALIYA');
+  });
+
+  it('explains when the container has no vessel to plot', async () => {
+    server.use(
+      http.get('http://localhost:3000/jsoncargo-api/api/v1/containers/:no/', () =>
+        HttpResponse.json({ data: { container_status: 'Booking confirmed' } }),
+      ),
+    );
+
+    renderAt('/live/MSC/BOGU0000000');
+
+    expect(await screen.findByText('Booking confirmed')).toBeInTheDocument();
+    expect(screen.getByText(/No vessel reported for this container yet/)).toBeInTheDocument();
+  });
+});
