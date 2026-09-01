@@ -2,6 +2,7 @@
 // vessel-name resolution -> map iframe pointed at the real lat/lon.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { MemoryRouter, Route, Routes } from 'react-router';
@@ -23,6 +24,7 @@ function renderAt(path: string): void {
       <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/live/:shippingLine/:no" element={<LiveDetailPage />} />
+          <Route path="/bol/:shippingLine/:bl" element={<div>bill of lading list screen</div>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -83,5 +85,34 @@ describe('LiveDetailPage', () => {
 
     expect(await screen.findByText('Booking confirmed')).toBeInTheDocument();
     expect(screen.getByText(/No vessel reported for this container yet/)).toBeInTheDocument();
+  });
+
+  it('shows the bill of lading is not reported, rather than silently hiding the field, when the carrier omits it', async () => {
+    server.use(
+      http.get('http://localhost:3000/jsoncargo-api/api/v1/containers/:no/', () =>
+        HttpResponse.json({ data: { container_status: 'Container Arrival' } }),
+      ),
+    );
+
+    renderAt('/live/MAERSK/MRKU1234567');
+
+    expect(await screen.findByText('Container Arrival')).toBeInTheDocument();
+    expect(screen.getByText('Not reported by MAERSK for this container')).toBeInTheDocument();
+  });
+
+  it('links the bill of lading to its container list when the carrier does report one', async () => {
+    server.use(
+      http.get('http://localhost:3000/jsoncargo-api/api/v1/containers/:no/', () =>
+        HttpResponse.json({ data: { container_status: 'On water', bill_of_lading: 'MEDUSH1240977' } }),
+      ),
+    );
+
+    const user = userEvent.setup();
+    renderAt('/live/MSC/MSCU7314020');
+
+    const bolLink = await screen.findByText('MEDUSH1240977');
+    await user.click(bolLink);
+
+    expect(await screen.findByText('bill of lading list screen')).toBeInTheDocument();
   });
 });

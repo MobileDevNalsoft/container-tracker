@@ -37,7 +37,7 @@ export function ExceptionsPage(): React.ReactElement {
     <div style={{ padding: '26px 24px 70px', maxWidth: '1200px' }}>
       <div style={{ marginBottom: '22px' }}>
         <h1 style={{ margin: '0 0 5px', font: "700 25px/1.1 'Instrument Sans'", letterSpacing: '-.028em' }}>Exceptions</h1>
-        <p style={{ margin: 0, fontSize: '13px', color: '#8C7F60' }}>
+        <p style={{ margin: 0, fontSize: '13px', color: '#64748B' }}>
           {attention} of {CONTAINERS.length} tracked containers need a decision today · ₹41,200 exposed
         </p>
       </div>
@@ -45,7 +45,7 @@ export function ExceptionsPage(): React.ReactElement {
         {groups.map((g) => {
           const s = SEV[g.sev];
           return (
-            <div key={g.sev} style={{ background: '#fff', border: '1px solid #DFCBA0', borderRadius: '12px', overflow: 'hidden', boxShadow: '0 1px 2px rgba(13,20,26,.04)' }}>
+            <div key={g.sev} style={{ background: '#fff', border: '1px solid #C3D5D6', borderRadius: '12px', overflow: 'hidden', boxShadow: '0 1px 2px rgba(13,20,26,.04)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '12px 18px', background: s.bg, borderBottom: `1px solid ${s.bd}` }}>
                 <span style={{ width: '9px', height: '9px', borderRadius: '3px', background: s.dot }} />
                 <span style={{ font: "700 13px 'Instrument Sans'", letterSpacing: '-.01em', color: s.fg, whiteSpace: 'nowrap' }}>{g.label}</span>
@@ -69,7 +69,7 @@ export function ExceptionsPage(): React.ReactElement {
                     {...clickableRow(() => {
                       navigate(AppRoutes.trackingDetail(c.id));
                     })}
-                    style={{ display: 'grid', gridTemplateColumns: '200px 1fr 168px 132px', alignItems: 'center', gap: '18px', padding: '15px 18px', borderBottom: '1px solid #EDE0BC', cursor: 'pointer' }}
+                    style={{ display: 'grid', gridTemplateColumns: '200px 1fr 168px 132px', alignItems: 'center', gap: '18px', padding: '15px 18px', borderBottom: '1px solid #E1EAEA', cursor: 'pointer' }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '9px', minWidth: 0 }}>
                       <span style={{ width: '30px', height: '22px', flex: 'none', borderRadius: '4px', background: carrier.bg, color: carrier.fg, font: "600 9px/22px 'IBM Plex Mono',monospace", textAlign: 'center', letterSpacing: '.03em' }}>
@@ -77,7 +77,7 @@ export function ExceptionsPage(): React.ReactElement {
                       </span>
                       <div style={{ minWidth: 0 }}>
                         <div style={{ font: "600 12.5px 'IBM Plex Mono',monospace", letterSpacing: '.03em', whiteSpace: 'nowrap' }}>{c.no}</div>
-                        <div style={{ marginTop: '2px', fontSize: '10.5px', color: '#7A6E52', whiteSpace: 'nowrap' }}>{`${c.iso} · ${c.ctype}`}</div>
+                        <div style={{ marginTop: '2px', fontSize: '10.5px', color: '#64748B', whiteSpace: 'nowrap' }}>{`${c.iso} · ${c.ctype}`}</div>
                       </div>
                     </div>
                     <div style={{ minWidth: 0 }}>
@@ -85,11 +85,11 @@ export function ExceptionsPage(): React.ReactElement {
                         <span style={{ font: "600 13px 'Instrument Sans'", letterSpacing: '-.01em' }}>{f.label}</span>
                         <span style={pillStyle(status)}>{status}</span>
                       </div>
-                      <div style={{ fontSize: '12px', lineHeight: 1.45, color: '#7A6E52' }}>{f.detail}</div>
+                      <div style={{ fontSize: '12px', lineHeight: 1.45, color: '#64748B' }}>{f.detail}</div>
                     </div>
                     <div>
                       <div style={{ font: "500 11.5px 'IBM Plex Mono',monospace", letterSpacing: '.03em' }}>{`${c.pol.code} → ${dest.code}`}</div>
-                      <div style={{ marginTop: '3px', fontSize: '11px', color: '#7A6E52' }}>{etaLabel}</div>
+                      <div style={{ marginTop: '3px', fontSize: '11px', color: '#64748B' }}>{etaLabel}</div>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                       <button style={{ height: '29px', padding: '0 13px', borderRadius: '7px', border: 0, background: s.dot, color: '#fff', font: "600 12px 'Instrument Sans'", whiteSpace: 'nowrap' }}>

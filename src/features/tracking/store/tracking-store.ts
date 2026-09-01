@@ -19,6 +19,12 @@ interface TrackingState {
   trackFix: string | null;
   toast: string | null;
   subscriptions: Record<string, boolean>;
+  // Request ids that have already auto-navigated to their live detail page —
+  // a live lookup (unlike the sample-data path's one-shot setTimeout
+  // callback) resolves through a render-time query, so without this guard a
+  // user who hits "back" from the detail page would land on a `TrackPage`
+  // that immediately bounces them forward again on every re-render.
+  liveNavigatedIds: Record<string, boolean>;
   submitTrack: (
     raw: string,
     onSingleResolved: (containerId: string) => void,
@@ -27,6 +33,7 @@ interface TrackingState {
   clearTrackError: () => void;
   flash: (message: string) => void;
   toggleSubscription: (containerId: string) => void;
+  markLiveNavigated: (requestId: string) => void;
 }
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -38,9 +45,14 @@ export const useTrackingStore = create<TrackingState>()((set, get) => ({
   trackFix: null,
   toast: null,
   subscriptions: {},
+  liveNavigatedIds: {},
 
   clearTrackError: () => {
     set({ trackError: null, trackFix: null });
+  },
+
+  markLiveNavigated: (requestId) => {
+    set((state) => ({ liveNavigatedIds: { ...state.liveNavigatedIds, [requestId]: true } }));
   },
 
   flash: (message) => {

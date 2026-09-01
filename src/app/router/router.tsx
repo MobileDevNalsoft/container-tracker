@@ -90,6 +90,14 @@ const routes: RouteObject[] = [
               return { Component: LiveDetailPage };
             },
           },
+          {
+            path: '/bol/:shippingLine/:bl',
+            hydrateFallbackElement: <LoadingState />,
+            lazy: async () => {
+              const { BillOfLadingPage } = await import('@/features/tracking/components/BillOfLadingPage');
+              return { Component: BillOfLadingPage };
+            },
+          },
         ],
       },
       {

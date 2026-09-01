@@ -4,7 +4,7 @@
 // which JSONCargo's "current status + next/last location" response cannot
 // populate — presenting it as a ContainerRecord would silently invent data
 // the API never returned.
-import type { JsonCargoContainerDto, JsonCargoPortDto, JsonCargoVesselBasicDto } from './jsoncargo.types';
+import type { JsonCargoBolDto, JsonCargoContainerDto, JsonCargoPortDto, JsonCargoVesselBasicDto } from './jsoncargo.types';
 
 export interface LiveContainerSnapshot {
   containerNo: string;
@@ -134,4 +134,20 @@ export function toNearbyPort(dto: JsonCargoPortDto): NearbyPort | null {
   const name = orNull(dto.port_name);
   if (!name || typeof dto.lat !== 'number' || typeof dto.lon !== 'number') return null;
   return { name, lat: dto.lat, lon: dto.lon, unlocode: orNull(dto.unlocode), type: orNull(dto.port_type) };
+}
+
+export interface BillOfLadingContainers {
+  billOfLading: string;
+  carrierName: string | null;
+  containerNumbers: string[];
+  lastUpdated: string | null;
+}
+
+export function toBillOfLadingContainers(billOfLading: string, dto: JsonCargoBolDto): BillOfLadingContainers {
+  return {
+    billOfLading: orNull(dto.bill_of_lading) ?? billOfLading,
+    carrierName: orNull(dto.shipping_line_name),
+    containerNumbers: (dto.associated_container_numbers ?? []).map((n) => n.trim()).filter(Boolean),
+    lastUpdated: orNull(dto.last_updated),
+  };
 }

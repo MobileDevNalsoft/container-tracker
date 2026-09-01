@@ -2,12 +2,14 @@
 // that base class resolves paths against the shared app `httpClient`'s fixed
 // `/api` baseURL, which is the wrong host for a third-party integration with
 // its own base path and no bearer-token auth — see jsoncargo-client.ts.
-import { asApiError } from '@/shared/api/api-error';
+import { isAxiosError } from 'axios';
+import { ApiError, asApiError } from '@/shared/api/api-error';
 import { jsonCargoClient } from './jsoncargo-client';
-import { toLiveSnapshot, toNearbyPort, toVesselPosition } from './jsoncargo.transformers';
-import type { LiveContainerSnapshot, NearbyPort, VesselPosition } from './jsoncargo.transformers';
+import { toBillOfLadingContainers, toLiveSnapshot, toNearbyPort, toVesselPosition } from './jsoncargo.transformers';
+import type { BillOfLadingContainers, LiveContainerSnapshot, NearbyPort, VesselPosition } from './jsoncargo.transformers';
 import { PORT_FINDER_MAX_RADIUS_KM } from './jsoncargo.types';
 import type {
+  JsonCargoBolDto,
   JsonCargoContainerDto,
   JsonCargoPortDto,
   JsonCargoShippingLine,
@@ -17,6 +19,32 @@ import type {
 
 export interface GetLiveContainerOptions {
   signal?: AbortSignal;
+}
+
+interface JsonCargoErrorEnvelope {
+  error?: { title?: string; details?: unknown };
+}
+
+/** JSONCargo's real error shape is `{"error":{"title":...,"details"?:...}}`
+ * — confirmed live against the container, vessel and bill-of-lading
+ * endpoints, and NEVER the `{"message":...}` shape `shared/api/api-error.ts`
+ * maps against (that shape is this app's own future backend's convention,
+ * per that file's own comment — a different contract entirely). Fixing this
+ * in the shared mapper would leak a third-party integration's quirk into
+ * every other feature, so JSONCargo gets its own extraction here instead.
+ * `.details` wins when it's a plain string — it sometimes carries the more
+ * specific text (e.g. the bill-of-lading 404) — else falls back to `.title`;
+ * `.details` can also arrive as a validation-errors object (confirmed on a
+ * Vessel Finder 400), which isn't a displayable string and is skipped. */
+function asJsonCargoApiError(error: unknown): ApiError {
+  const mapped = asApiError(error);
+  if (isAxiosError(error) && typeof error.response?.data === 'object' && error.response.data !== null) {
+    const envelope = error.response.data as JsonCargoErrorEnvelope;
+    const details = envelope.error?.details;
+    const message = (typeof details === 'string' && details) || envelope.error?.title || null;
+    if (message) return new ApiError({ ...mapped.detail, message });
+  }
+  return mapped;
 }
 
 // The real API wraps every response in {"data": {...}} — undocumented, found
@@ -48,7 +76,7 @@ export async function getLiveContainer(
     );
     return toLiveSnapshot(trackingNumber, response.data.data);
   } catch (error) {
-    throw asApiError(error);
+    throw asJsonCargoApiError(error);
   }
 }
 
@@ -97,7 +125,7 @@ export async function getVesselPositionByName(
     if (!position) return null;
     return { position, matchCount: matches.length };
   } catch (error) {
-    throw asApiError(error);
+    throw asJsonCargoApiError(error);
   }
 }
 
@@ -120,7 +148,7 @@ export async function findNearbyPorts(
     });
     return response.data.data.map(toNearbyPort).filter((p): p is NearbyPort => !!p);
   } catch (error) {
-    throw asApiError(error);
+    throw asJsonCargoApiError(error);
   }
 }
 
@@ -148,6 +176,29 @@ export async function resolvePortByName(
     const match = response.data.data[0];
     return match ? toNearbyPort(match) : null;
   } catch (error) {
-    throw asApiError(error);
+    throw asJsonCargoApiError(error);
+  }
+}
+
+/** Resolves every container number associated with a bill of lading — the
+ * entry point for the "bill of lading" search mode, where one B/L can cover
+ * many containers and the caller needs the list before picking one to track
+ * individually. Same undocumented quirks as `getLiveContainer`, confirmed
+ * live: trailing slash required, `shipping_line` required (no fallback if
+ * it's wrong — there is no auto-detect for B/L numbers, unlike container
+ * owner prefixes), `{"data":...}` envelope. */
+export async function getContainersByBillOfLading(
+  billOfLading: string,
+  shippingLine: JsonCargoShippingLine,
+  options: GetLiveContainerOptions = {},
+): Promise<BillOfLadingContainers> {
+  try {
+    const response = await jsonCargoClient.get<JsonCargoEnvelope<JsonCargoBolDto>>(
+      `/containers/bol/${encodeURIComponent(billOfLading)}/`,
+      { params: { shipping_line: shippingLine }, signal: options.signal },
+    );
+    return toBillOfLadingContainers(billOfLading, response.data.data);
+  } catch (error) {
+    throw asJsonCargoApiError(error);
   }
 }

@@ -16,6 +16,8 @@ export const AppRoutes = {
   trackingDetail: (id: string): string => `/tracking/${id}`,
   liveDetail: (shippingLine: string, trackingNumber: string): string =>
     `/live/${shippingLine}/${encodeURIComponent(trackingNumber)}`,
+  billOfLading: (shippingLine: string, billOfLading: string): string =>
+    `/bol/${shippingLine}/${encodeURIComponent(billOfLading)}`,
   exceptions: '/exceptions',
   map: '/map',
   share: '/share',

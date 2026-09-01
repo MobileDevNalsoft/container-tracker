@@ -9,11 +9,11 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-  html,body{margin:0;height:100%;background:#1D2420;overflow:hidden}
+  html,body{margin:0;height:100%;background:#1E2D2F;overflow:hidden}
   #chart{width:100%;height:100%;display:block}
-  .lbl{font:600 10px/1 'IBM Plex Mono',monospace;letter-spacing:.09em;fill:#9FB2BF}
-  .lbl-sm{font:500 9px/1 'IBM Plex Mono',monospace;letter-spacing:.06em;fill:#5E7280}
-  .lbl-name{font:600 11px/1 'Instrument Sans',system-ui;letter-spacing:.01em;fill:#E7EEF2}
+  .lbl{font:600 10px/1 'IBM Plex Mono',monospace;letter-spacing:.09em;fill:#C3D5D6}
+  .lbl-sm{font:500 9px/1 'IBM Plex Mono',monospace;letter-spacing:.06em;fill:#587B7F}
+  .lbl-name{font:600 11px/1 'Instrument Sans',system-ui;letter-spacing:.01em;fill:#F0F4F4}
   @keyframes ping{0%{r:7;opacity:.75}100%{r:26;opacity:0}}
   @keyframes march{to{stroke-dashoffset:-22}}
 </style>
@@ -120,16 +120,16 @@ function draw(land, borders) {
   glow.append('feGaussianBlur').attr('stdDeviation', MINI ? 2.5 : 4).attr('result','b');
   const fm = glow.append('feMerge'); fm.append('feMergeNode').attr('in','b'); fm.append('feMergeNode').attr('in','SourceGraphic');
 
-  svg.append('rect').attr('width',W).attr('height',H).attr('fill','#1D2420');
+  svg.append('rect').attr('width',W).attr('height',H).attr('fill','#1E2D2F');
 
   // graticule
   svg.append('path').datum(d3.geoGraticule().step([10,10])())
-     .attr('d',path).attr('fill','none').attr('stroke','#2E3940').attr('stroke-width',.7);
+     .attr('d',path).attr('fill','none').attr('stroke','#2B3E40').attr('stroke-width',.7);
 
   // land
-  svg.append('path').datum(land).attr('d',path).attr('fill','#364248').attr('stroke','none');
-  svg.append('path').datum(borders).attr('d',path).attr('fill','none').attr('stroke','#3B4850').attr('stroke-width',.8);
-  svg.append('path').datum(land).attr('d',path).attr('fill','none').attr('stroke','#57666E').attr('stroke-width',1);
+  svg.append('path').datum(land).attr('d',path).attr('fill','#3A5255').attr('stroke','none');
+  svg.append('path').datum(borders).attr('d',path).attr('fill','none').attr('stroke','#4B686C').attr('stroke-width',.8);
+  svg.append('path').datum(land).attr('d',path).attr('fill','none').attr('stroke','#587B7F').attr('stroke-width',1);
 
   if (LIVE) { drawLiveVessel(proj); return; }
 
@@ -137,30 +137,30 @@ function draw(land, borders) {
 
   // sailed
   svg.append('path').attr('d',line(SAILED.concat([[VESSEL.lon,VESSEL.lat]])))
-     .attr('fill','none').attr('stroke','#63B4A6').attr('stroke-width',MINI?1.6:2.2)
+     .attr('fill','none').attr('stroke','#709FA2').attr('stroke-width',MINI?1.6:2.2)
      .attr('stroke-linecap','round').attr('filter','url(#glow)').attr('opacity',.95);
   // ahead
   svg.append('path').attr('d',line([[VESSEL.lon,VESSEL.lat]].concat(AHEAD)))
-     .attr('fill','none').attr('stroke','#4E687A').attr('stroke-width',MINI?1.4:1.8)
+     .attr('fill','none').attr('stroke','#4B686C').attr('stroke-width',MINI?1.4:1.8)
      .attr('stroke-dasharray','2 6').attr('stroke-linecap','round')
      .style('animation','march 1.1s linear infinite');
   // rail
   svg.append('path').attr('d',line(RAIL))
-     .attr('fill','none').attr('stroke','#C98A14').attr('stroke-width',MINI?1.2:1.6)
+     .attr('fill','none').attr('stroke','#C4851A').attr('stroke-width',MINI?1.2:1.6)
      .attr('stroke-dasharray','7 4').attr('opacity',.55);
 
   // ports
   const g = svg.append('g');
   PORTS.forEach(p => {
     const [x,y] = proj([p.lon,p.lat]);
-    const col = p.inland ? '#C98A14' : (p.done ? '#63B4A6' : '#E7EEF2');
+    const col = p.inland ? '#C4851A' : (p.done ? '#709FA2' : '#F0F4F4');
     const node = g.append('g').attr('transform',`translate(${x},${y})`);
-    node.append('circle').attr('r',MINI?7:10).attr('fill','#1D2420').attr('opacity',.85);
+    node.append('circle').attr('r',MINI?7:10).attr('fill','#1E2D2F').attr('opacity',.85);
     if (p.inland) {
       node.append('rect').attr('x',-3.5).attr('y',-3.5).attr('width',7).attr('height',7)
-          .attr('fill','#1D2420').attr('stroke',col).attr('stroke-width',2).attr('transform','rotate(45)');
+          .attr('fill','#1E2D2F').attr('stroke',col).attr('stroke-width',2).attr('transform','rotate(45)');
     } else {
-      node.append('circle').attr('r',MINI?3.2:4.2).attr('fill',p.done?col:'#1D2420').attr('stroke',col).attr('stroke-width',2);
+      node.append('circle').attr('r',MINI?3.2:4.2).attr('fill',p.done?col:'#1E2D2F').attr('stroke',col).attr('stroke-width',2);
     }
     if (!MINI) {
       const flip = p.code === 'CNSHA' || p.code === 'INTKD';
@@ -176,16 +176,16 @@ function draw(land, borders) {
   // vessel
   const [vx,vy] = proj([VESSEL.lon,VESSEL.lat]);
   const v = svg.append('g').attr('transform',`translate(${vx},${vy})`);
-  v.append('circle').attr('r',7).attr('fill','none').attr('stroke','#D3A253').attr('stroke-width',1.4)
+  v.append('circle').attr('r',7).attr('fill','none').attr('stroke','#F2BD7A').attr('stroke-width',1.4)
    .style('animation','ping 2.4s ease-out infinite');
-  v.append('circle').attr('r',MINI?9:12).attr('fill','#D3A253').attr('opacity',.14);
-  v.append('path').attr('d','M0,-8 L5.4,7 L0,4 L-5.4,7 Z').attr('fill','#D3A253')
+  v.append('circle').attr('r',MINI?9:12).attr('fill','#F2BD7A').attr('opacity',.14);
+  v.append('path').attr('d','M0,-8 L5.4,7 L0,4 L-5.4,7 Z').attr('fill','#F2BD7A')
    .attr('transform',`rotate(${VESSEL.heading}) scale(${MINI?.8:1})`).attr('filter','url(#glow)');
 
   if (!MINI) {
     const card = svg.append('g').attr('transform',`translate(${vx+20},${vy-6})`);
     card.append('rect').attr('width',176).attr('height',48).attr('rx',6)
-        .attr('fill','#2A343C').attr('stroke','#57666E').attr('stroke-width',1);
+        .attr('fill','#2B3E40').attr('stroke','#587B7F').attr('stroke-width',1);
     card.append('text').attr('class','lbl-name').attr('x',11).attr('y',19).text('MSC SEATTLE · 311W');
     card.append('text').attr('class','lbl-sm').attr('x',11).attr('y',34).text('14.2 kn  ·  091°  ·  1,120 nm to go');
   }
@@ -193,7 +193,7 @@ function draw(land, borders) {
   // legend
   if (!MINI) {
     const lg = svg.append('g').attr('transform',`translate(24,${H-56})`);
-    const items = [['#63B4A6','Sailed'],['#4E687A','Remaining'],['#C98A14','Inland rail']];
+    const items = [['#709FA2','Sailed'],['#4B686C','Remaining'],['#C4851A','Inland rail']];
     items.forEach((it,i) => {
       const row = lg.append('g').attr('transform',`translate(0,${i*17})`);
       row.append('rect').attr('width',16).attr('height',2).attr('y',-2).attr('rx',1).attr('fill',it[0]);
@@ -215,23 +215,23 @@ function drawLiveVessel(proj) {
   if (!MINI && LIVE.origin) {
     const line = lineFor(proj);
     svg.append('path').attr('d', line([[LIVE.origin.lon, LIVE.origin.lat], [LIVE.lon, LIVE.lat]]))
-       .attr('fill', 'none').attr('stroke', '#63B4A6').attr('stroke-width', 2.2)
+       .attr('fill', 'none').attr('stroke', '#709FA2').attr('stroke-width', 2.2)
        .attr('stroke-linecap', 'round').attr('filter', 'url(#glow)').attr('opacity', .95);
   }
   if (!MINI && LIVE.dest) {
     const line = lineFor(proj);
     svg.append('path').attr('d', line([[LIVE.lon, LIVE.lat], [LIVE.dest.lon, LIVE.dest.lat]]))
-       .attr('fill', 'none').attr('stroke', '#4E687A').attr('stroke-width', 1.8)
+       .attr('fill', 'none').attr('stroke', '#4B686C').attr('stroke-width', 1.8)
        .attr('stroke-dasharray', '2 6').attr('stroke-linecap', 'round')
        .style('animation', 'march 1.1s linear infinite');
   }
 
   function drawPort(place, reached) {
     const [x, y] = proj([place.lon, place.lat]);
-    const col = reached ? '#63B4A6' : '#E7EEF2';
+    const col = reached ? '#709FA2' : '#F0F4F4';
     const node = svg.append('g').attr('transform', `translate(${x},${y})`);
-    node.append('circle').attr('r', 10).attr('fill', '#1D2420').attr('opacity', .85);
-    node.append('circle').attr('r', 4.2).attr('fill', reached ? col : '#1D2420').attr('stroke', col).attr('stroke-width', 2);
+    node.append('circle').attr('r', 10).attr('fill', '#1E2D2F').attr('opacity', .85);
+    node.append('circle').attr('r', 4.2).attr('fill', reached ? col : '#1E2D2F').attr('stroke', col).attr('stroke-width', 2);
     const flip = x > W * 0.65;
     const lg = node.append('g').attr('transform', `translate(${flip ? 14 : -14},0)`).attr('text-anchor', flip ? 'start' : 'end');
     lg.append('text').attr('class', 'lbl-name').attr('y', -2).text(place.name);
@@ -245,20 +245,20 @@ function drawLiveVessel(proj) {
     LIVE.places.forEach(p => {
       const [px, py] = proj([p.lon, p.lat]);
       const node = pg.append('g').attr('transform', `translate(${px},${py})`);
-      node.append('circle').attr('r', 9).attr('fill', '#1D2420').attr('opacity', .85);
-      node.append('circle').attr('r', 3.5).attr('fill', '#1D2420').attr('stroke', '#5E9FB0').attr('stroke-width', 1.6);
+      node.append('circle').attr('r', 9).attr('fill', '#1E2D2F').attr('opacity', .85);
+      node.append('circle').attr('r', 3.5).attr('fill', '#1E2D2F').attr('stroke', '#709FA2').attr('stroke-width', 1.6);
       const flip = px > W * 0.7;
       const lg = node.append('g').attr('transform', `translate(${flip ? -12 : 12},0)`).attr('text-anchor', flip ? 'end' : 'start');
-      lg.append('text').attr('class', 'lbl-sm').attr('y', 4).style('fill', '#8FADB8').text(p.name);
+      lg.append('text').attr('class', 'lbl-sm').attr('y', 4).style('fill', '#99C3C3').text(p.name);
     });
   }
 
   const [vx, vy] = proj([LIVE.lon, LIVE.lat]);
   const v = svg.append('g').attr('transform', `translate(${vx},${vy})`);
-  v.append('circle').attr('r', 7).attr('fill', 'none').attr('stroke', '#D3A253').attr('stroke-width', 1.4)
+  v.append('circle').attr('r', 7).attr('fill', 'none').attr('stroke', '#F2BD7A').attr('stroke-width', 1.4)
     .style('animation', 'ping 2.4s ease-out infinite');
-  v.append('circle').attr('r', MINI ? 9 : 12).attr('fill', '#D3A253').attr('opacity', .14);
-  v.append('path').attr('d', 'M0,-8 L5.4,7 L0,4 L-5.4,7 Z').attr('fill', '#D3A253')
+  v.append('circle').attr('r', MINI ? 9 : 12).attr('fill', '#F2BD7A').attr('opacity', .14);
+  v.append('path').attr('d', 'M0,-8 L5.4,7 L0,4 L-5.4,7 Z').attr('fill', '#F2BD7A')
     .attr('transform', `rotate(${LIVE.heading}) scale(${MINI ? .8 : 1})`).attr('filter', 'url(#glow)');
 
   if (MINI) return;
@@ -273,7 +273,7 @@ function drawLiveVessel(proj) {
   const cardX = flip ? vx - 20 - 190 : vx + 20;
   const card = svg.append('g').attr('transform', `translate(${cardX},${vy - 6})`);
   card.append('rect').attr('width', 190).attr('height', LIVE.eta ? 64 : 48).attr('rx', 6)
-      .attr('fill', '#2A343C').attr('stroke', '#57666E').attr('stroke-width', 1);
+      .attr('fill', '#2B3E40').attr('stroke', '#587B7F').attr('stroke-width', 1);
   card.append('text').attr('class', 'lbl-name').attr('x', 11).attr('y', 19).text(LIVE.name);
   card.append('text').attr('class', 'lbl-sm').attr('x', 11).attr('y', 34).text(line2);
   if (LIVE.eta) card.append('text').attr('class', 'lbl-sm').attr('x', 11).attr('y', 49).text('ETA ' + LIVE.eta);
@@ -286,7 +286,7 @@ function drawLiveVessel(proj) {
     const ms = svg.append('g').attr('transform', `translate(${W - 24},24)`).attr('text-anchor', 'end');
     ms.append('text').attr('class', 'lbl').text('NEXT MILESTONE');
     ms.append('text').attr('class', 'lbl-name').attr('y', 20).style('font-size', '13px').text('Arrive ' + LIVE.dest.name);
-    ms.append('text').attr('class', 'lbl-sm').attr('y', 36).style('fill', '#E0BC85')
+    ms.append('text').attr('class', 'lbl-sm').attr('y', 36).style('fill', '#F2BD7A')
       .text(fmtEtaDate(etaDate) + (rel ? '  ·  ' + rel : ''));
   }
 
@@ -305,8 +305,8 @@ function drawLiveVessel(proj) {
   // gives no future waypoints, only where the vessel is right now).
   const lg = svg.append('g').attr('transform', `translate(24,${H - 56})`);
   const items = [];
-  if (LIVE.origin) items.push(['#63B4A6', 'Traveled (from AIS + carrier data)']);
-  if (LIVE.dest) items.push(['#4E687A', 'Direct to destination — not the actual route']);
+  if (LIVE.origin) items.push(['#709FA2', 'Traveled (from AIS + carrier data)']);
+  if (LIVE.dest) items.push(['#4B686C', 'Direct to destination — not the actual route']);
   items.forEach((it, i) => {
     const row = lg.append('g').attr('transform', `translate(0,${i * 17})`);
     row.append('rect').attr('width', 16).attr('height', 2).attr('y', -2).attr('rx', 1).attr('fill', it[0]);
@@ -334,7 +334,7 @@ d3.json('https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-110m.json').th
   let t; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => draw(land, borders), 120); });
 }).catch(e => {
   document.body.insertAdjacentHTML('beforeend',
-    '<div style="position:absolute;inset:0;display:grid;place-items:center;font:500 12px \'IBM Plex Mono\',monospace;color:#5E7280">chart data unavailable</div>');
+    '<div style="position:absolute;inset:0;display:grid;place-items:center;font:500 12px \'IBM Plex Mono\',monospace;color:#587B7F">chart data unavailable</div>');
 });
 </script>
 </body>

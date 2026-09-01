@@ -128,9 +128,15 @@ describe('getLiveContainer', () => {
   });
 
   it('maps a 404 (unknown container) to the same ApiError shape the rest of the app uses', async () => {
+    // Real shape confirmed live: {"error":{"title":...}}, never
+    // {"message":...} — see asJsonCargoApiError's own test below for the
+    // extraction itself; this test only needs `.kind` to be right.
     server.use(
       http.get('http://localhost:3000/jsoncargo-api/api/v1/containers/:no/', () =>
-        HttpResponse.json({ message: 'Container not found' }, { status: 404 }),
+        HttpResponse.json(
+          { error: { title: 'Container with tracking number BOGU0000000 does not exist for MSC provider.' } },
+          { status: 404 },
+        ),
       ),
     );
 
@@ -144,13 +150,55 @@ describe('getLiveContainer', () => {
   it('maps a 429 (plan quota exhausted) to the rate-limited ApiError kind', async () => {
     server.use(
       http.get('http://localhost:3000/jsoncargo-api/api/v1/containers/:no/', () =>
-        HttpResponse.json({ message: 'Monthly call limit reached' }, { status: 429 }),
+        HttpResponse.json({ error: { title: 'Monthly call limit reached' } }, { status: 429 }),
       ),
     );
 
     await expect(getLiveContainer('MSCU7314020', 'MSC')).rejects.toSatisfy((e: unknown) => {
       expect(e).toBeInstanceOf(ApiError);
       expect((e as ApiError).detail.kind).toBe('rateLimited');
+      return true;
+    });
+  });
+
+  it('surfaces JSONCargo\'s real error.title as the message, not a generic fallback', async () => {
+    server.use(
+      http.get('http://localhost:3000/jsoncargo-api/api/v1/containers/:no/', () =>
+        HttpResponse.json(
+          { error: { title: 'Container with tracking number BOGU0000000 does not exist for MSC provider.' } },
+          { status: 404 },
+        ),
+      ),
+    );
+
+    await expect(getLiveContainer('BOGU0000000', 'MSC')).rejects.toSatisfy((e: unknown) => {
+      expect((e as ApiError).detail.message).toBe(
+        'Container with tracking number BOGU0000000 does not exist for MSC provider.',
+      );
+      return true;
+    });
+  });
+
+  it('prefers a string error.details over error.title, but falls back to title when details is an object', async () => {
+    server.use(
+      http.get('http://localhost:3000/jsoncargo-api/api/v1/containers/:no/', ({ request }) => {
+        const url = new URL(request.url);
+        if (url.searchParams.get('shipping_line') === 'MSC') {
+          return HttpResponse.json(
+            { error: { title: 'Response error', details: 'Could not retrieve container ids. Check for typos.' } },
+            { status: 404 },
+          );
+        }
+        return HttpResponse.json({ error: { title: 'Response error', details: { name: ['required'] } } }, { status: 400 });
+      }),
+    );
+
+    await expect(getLiveContainer('X', 'MSC')).rejects.toSatisfy((e: unknown) => {
+      expect((e as ApiError).detail.message).toBe('Could not retrieve container ids. Check for typos.');
+      return true;
+    });
+    await expect(getLiveContainer('X', 'CMA_CGM')).rejects.toSatisfy((e: unknown) => {
+      expect((e as ApiError).detail.message).toBe('Response error');
       return true;
     });
   });

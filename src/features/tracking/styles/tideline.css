@@ -1,23 +1,25 @@
 /* Tideline's own resets/keyframes, ported verbatim from Tideline.dc.html's
  * <helmet><style> block. This app has one visual identity end to end, so
  * these are feature-scoped globals rather than app-wide design tokens. */
+@import url('https://fonts.cdnfonts.com/css/ethnocentric');
+
 * {
   box-sizing: border-box;
 }
 body {
   margin: 0;
-  background: #F1E4C9;
-  color: #33414A;
+  background: #F5F7F7;
+  color: #1E293B;
   font-family: 'Instrument Sans', system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   text-wrap: pretty;
 }
 a {
-  color: #3D8478;
+  color: #4B686C;
   text-decoration: none;
 }
 a:hover {
-  color: #28584F;
+  color: #3A5255;
 }
 input,
 button,
@@ -29,16 +31,16 @@ button {
   cursor: pointer;
 }
 ::selection {
-  background: #F2E2C6;
+  background: #E1EAEA;
 }
 ::-webkit-scrollbar {
   width: 10px;
   height: 10px;
 }
 ::-webkit-scrollbar-thumb {
-  background: #CDB47E;
+  background: #99C3C3;
   border-radius: 6px;
-  border: 3px solid #F1E4C9;
+  border: 3px solid #F5F7F7;
 }
 ::-webkit-scrollbar-track {
   background: transparent;

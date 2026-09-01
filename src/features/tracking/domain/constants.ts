@@ -79,10 +79,15 @@ export const STATUS: Record<string, { bg: string; fg: string; bd: string }> = {
   Complete: { bg: '#F2F1EC', fg: '#8C7F60', bd: '#DFCBA0' },
 };
 
+// Danger/warning/info map directly onto the Naqleen OTM color spec's Section
+// 2.5 status system — unlike STATUS/SRC below (Tideline-specific categorical
+// systems with no faithful Naqleen equivalent) or CARRIERS/OWNER (real
+// external brand identity), severity is exactly the concept that spec
+// defines, so it gets the literal Naqleen tokens rather than being excluded.
 export const SEV: Record<Severity, { bg: string; fg: string; bd: string; dot: string }> = {
-  critical: { bg: '#FBEAE7', fg: '#A82C1F', bd: '#F0C9C2', dot: '#C4372A' },
-  warn: { bg: '#FDF3E4', fg: '#8A5A10', bd: '#EFDCBA', dot: '#D08A16' },
-  info: { bg: '#EDF1F6', fg: '#3E5B77', bd: '#D8E2EC', dot: '#5C7C9B' },
+  critical: { bg: '#FBE1E5', fg: '#DC2626', bd: '#D1A3AB', dot: '#EF4444' },
+  warn: { bg: '#FBF0D6', fg: '#B45309', bd: '#C7B481', dot: '#C4851A' },
+  info: { bg: '#E0F2FE', fg: '#0EA5E9', bd: '#BAE6FD', dot: '#0EA5E9' },
 };
 
 export const SRC: Record<SourceName, { bg: string; fg: string }> = {

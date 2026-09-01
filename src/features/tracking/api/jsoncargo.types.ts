@@ -118,3 +118,20 @@ export interface JsonCargoPortDto {
   lat?: number;
   lon?: number;
 }
+
+/** DTO for GET /api/v1/containers/bol/{bill_of_lading}/ — like the container
+ * endpoint, confirmed live to require the same trailing slash and
+ * `shipping_line` param, and to 404 with the same `{"error":{"title":...,
+ * "details":...}}` shape for an unknown B/L (see `asJsonCargoApiError` in
+ * jsoncargo.api.ts). No real bill of lading with associated containers was
+ * available to verify the SUCCESS shape against the live API — the fields
+ * below follow JSONCargo's own documented field list; only
+ * `associated_container_numbers` is actually depended on. */
+export interface JsonCargoBolDto {
+  bill_of_lading?: string;
+  shipping_line_name?: string;
+  shipping_line_id?: string;
+  associated_containers?: number;
+  associated_container_numbers?: string[];
+  last_updated?: string;
+}

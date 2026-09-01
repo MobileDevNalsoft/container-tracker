@@ -64,8 +64,8 @@ function buildMapSrc(params: {
   return `/voyage-map.html?${q.toString()}`;
 }
 
-const FIELD_LABEL_STYLE = { fontSize: '11px', color: '#7A6E52', marginBottom: '3px' } as const;
-const FIELD_VALUE_STYLE = { fontSize: '13px', color: '#33414A' } as const;
+const FIELD_LABEL_STYLE = { fontSize: '11px', color: '#64748B', marginBottom: '3px' } as const;
+const FIELD_VALUE_STYLE = { fontSize: '13px', color: '#1E293B' } as const;
 
 export function LiveDetailPage(): React.ReactElement {
   const routeParams = useParams<{ shippingLine: string; no: string }>();
@@ -76,8 +76,8 @@ export function LiveDetailPage(): React.ReactElement {
   const [shippingLine, setShippingLine] = useState<JsonCargoShippingLine | null>(routeLine);
 
   const backBtn = useHoverStyle(
-    { display: 'flex', alignItems: 'center', gap: '6px', height: '26px', padding: '0 9px 0 6px', marginBottom: '16px', borderRadius: '6px', border: '1px solid transparent', background: 'transparent', font: "500 11.5px 'Instrument Sans'", color: '#8C7F60' },
-    { background: '#E3D0A5', color: '#33414A' },
+    { display: 'flex', alignItems: 'center', gap: '6px', height: '26px', padding: '0 9px 0 6px', marginBottom: '16px', borderRadius: '6px', border: '1px solid transparent', background: 'transparent', font: "500 11.5px 'Instrument Sans'", color: '#64748B' },
+    { background: '#C3D5D6', color: '#1E293B' },
   );
 
   const { data, isPending, isError, error } = useLiveContainer(no, shippingLine, !!no && !!shippingLine);
@@ -102,7 +102,6 @@ export function LiveDetailPage(): React.ReactElement {
   const fields: Array<{ k: string; v: string | null }> = data
     ? [
         { k: 'Status', v: data.status },
-        { k: 'Bill of lading', v: data.billOfLading },
         { k: 'ETA final destination', v: data.etaFinalDestination },
         { k: 'ATD origin', v: data.atdOrigin },
         { k: 'Loading port', v: data.loadingPort },
@@ -135,8 +134,8 @@ export function LiveDetailPage(): React.ReactElement {
       </button>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: '14px', marginBottom: '18px', flexWrap: 'wrap' }}>
-        <h1 style={{ margin: 0, font: "600 24px 'IBM Plex Mono',monospace", letterSpacing: '.04em', color: '#33414A' }}>{pretty(no)}</h1>
-        <span style={{ fontSize: '12.5px', color: '#8C7F60' }}>Carrier:</span>
+        <h1 style={{ margin: 0, font: "600 24px 'IBM Plex Mono',monospace", letterSpacing: '.04em', color: '#1E293B' }}>{pretty(no)}</h1>
+        <span style={{ fontSize: '12.5px', color: '#64748B' }}>Carrier:</span>
         <select
           value={shippingLine ?? ''}
           onChange={(e) => {
@@ -144,7 +143,7 @@ export function LiveDetailPage(): React.ReactElement {
             setShippingLine(next);
             navigate(AppRoutes.liveDetail(next, no), { replace: true });
           }}
-          style={{ height: '28px', borderRadius: '6px', border: '1px solid #D6C08F', background: '#F7EFDD', font: "500 12px 'Instrument Sans'", color: '#33414A', padding: '0 8px' }}
+          style={{ height: '28px', borderRadius: '6px', border: '1px solid #C3D5D6', background: '#F0F4F4', font: "500 12px 'Instrument Sans'", color: '#1E293B', padding: '0 8px' }}
         >
           {JSONCARGO_SHIPPING_LINES.map((line) => (
             <option key={line} value={line}>
@@ -153,30 +152,30 @@ export function LiveDetailPage(): React.ReactElement {
             </option>
           ))}
         </select>
-        <span style={{ display: 'inline-flex', alignItems: 'center', height: '20px', padding: '0 8px', borderRadius: '4px', background: '#E6F1EE', color: '#316F64', font: "600 10px 'IBM Plex Mono',monospace", letterSpacing: '.05em', whiteSpace: 'nowrap' }}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', height: '20px', padding: '0 8px', borderRadius: '4px', background: '#DEF4E8', color: '#15803D', font: "600 10px 'IBM Plex Mono',monospace", letterSpacing: '.05em', whiteSpace: 'nowrap' }}>
           LIVE · JSONCARGO
         </span>
       </div>
 
-      {isPending && <div style={{ fontSize: '13px', color: '#7A6E52' }}>Querying {shippingLine ? shippingLineLabel(shippingLine) : 'the carrier'} live…</div>}
+      {isPending && <div style={{ fontSize: '13px', color: '#64748B' }}>Querying {shippingLine ? shippingLineLabel(shippingLine) : 'the carrier'} live…</div>}
 
       {isError && (
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', padding: '12px 14px', borderRadius: '9px', background: '#FBEAE7', border: '1px solid #F0C9C2', marginBottom: '16px' }}>
-          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="#C4372A" strokeWidth={1.8} strokeLinecap="round" style={{ flex: 'none', marginTop: '1px' }}>
+        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', padding: '12px 14px', borderRadius: '9px', background: '#FBE1E5', border: '1px solid #D1A3AB', marginBottom: '16px' }}>
+          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="#EF4444" strokeWidth={1.8} strokeLinecap="round" style={{ flex: 'none', marginTop: '1px' }}>
             <circle cx={10} cy={10} r={7} />
             <path d="M10 6.6v4M10 13.4h.01" />
           </svg>
-          <span style={{ fontSize: '13px', lineHeight: 1.5, color: '#A82C1F' }}>{error instanceof ApiError ? error.detail.message : 'Live lookup failed.'}</span>
+          <span style={{ fontSize: '13px', lineHeight: 1.5, color: '#DC2626' }}>{error instanceof ApiError ? error.detail.message : 'Live lookup failed.'}</span>
         </div>
       )}
 
       {isEmpty && (
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', padding: '12px 14px', borderRadius: '9px', background: '#FDF3E4', border: '1px solid #EFDCBA', marginBottom: '16px' }}>
-          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="#8A5A10" strokeWidth={1.8} strokeLinecap="round" style={{ flex: 'none', marginTop: '1px' }}>
+        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', padding: '12px 14px', borderRadius: '9px', background: '#FBF0D6', border: '1px solid #C7B481', marginBottom: '16px' }}>
+          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="#B45309" strokeWidth={1.8} strokeLinecap="round" style={{ flex: 'none', marginTop: '1px' }}>
             <circle cx={10} cy={10} r={7} />
             <path d="M10 6.6v4M10 13.4h.01" />
           </svg>
-          <span style={{ fontSize: '13px', lineHeight: 1.5, color: '#8A5A10' }}>
+          <span style={{ fontSize: '13px', lineHeight: 1.5, color: '#B45309' }}>
             No data came back for {shippingLine ? shippingLineLabel(shippingLine) : 'this carrier'} — try another carrier above.
           </span>
         </div>
@@ -184,11 +183,40 @@ export function LiveDetailPage(): React.ReactElement {
 
       {data && !isEmpty && (
         <>
-          <div style={{ background: '#fff', border: '1px solid #DFCBA0', borderRadius: '12px', padding: '18px 20px', boxShadow: '0 1px 2px rgba(13,20,26,.04)', marginBottom: '18px' }}>
-            <div style={{ font: "500 10px 'IBM Plex Mono',monospace", letterSpacing: '.1em', textTransform: 'uppercase', color: '#7A6E52', marginBottom: '16px' }}>
+          <div style={{ background: '#fff', border: '1px solid #C3D5D6', borderRadius: '12px', padding: '18px 20px', boxShadow: '0 1px 2px rgba(13,20,26,.04)', marginBottom: '18px' }}>
+            <div style={{ font: "500 10px 'IBM Plex Mono',monospace", letterSpacing: '.1em', textTransform: 'uppercase', color: '#64748B', marginBottom: '16px' }}>
               Reported by {shippingLine ? shippingLineLabel(shippingLine) : 'carrier'}
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: '14px 24px' }}>
+              {/* Rendered unconditionally, unlike the fields below — the rest
+                  legitimately vary with shipment stage (no discharging port
+                  before discharge, say), so hiding an absent one is correct.
+                  A bill of lading has no such stage-dependence: every ocean
+                  shipment has one, so a missing value here means the carrier
+                  didn't report it for THIS container, not that hiding it is
+                  the right default — showing that explicitly instead of
+                  silently omitting the row is what "unable to see bill of
+                  lading" turned out to mean the first time. */}
+              <div>
+                <div style={FIELD_LABEL_STYLE}>Bill of lading</div>
+                {data.billOfLading ? (
+                  <button
+                    onClick={() => {
+                      navigate(AppRoutes.billOfLading(shippingLine!, data.billOfLading!));
+                    }}
+                    style={{ ...FIELD_VALUE_STYLE, border: 0, background: 'transparent', padding: 0, color: '#4B686C', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
+                  >
+                    {data.billOfLading}
+                    <svg width="11" height="11" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M8 5l5 5-5 5" />
+                    </svg>
+                  </button>
+                ) : (
+                  <div style={{ ...FIELD_VALUE_STYLE, color: '#94A3B8', fontStyle: 'italic' }}>
+                    Not reported by {shippingLine ? shippingLineLabel(shippingLine) : 'the carrier'} for this container
+                  </div>
+                )}
+              </div>
               {fields
                 .filter((f) => f.v)
                 .map((f) => (
@@ -200,24 +228,24 @@ export function LiveDetailPage(): React.ReactElement {
             </div>
           </div>
 
-          <div style={{ background: '#262F35', border: '1px solid #DFCBA0', borderRadius: '12px', overflow: 'hidden', height: '620px', display: 'flex', flexDirection: 'column' }}>
+          <div style={{ background: '#1E2D2F', border: '1px solid #C3D5D6', borderRadius: '12px', overflow: 'hidden', height: '620px', display: 'flex', flexDirection: 'column' }}>
             {!vesselName && (
-              <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px', textAlign: 'center', font: "500 13px 'Instrument Sans'", color: '#7A8B97' }}>
+              <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px', textAlign: 'center', font: "500 13px 'Instrument Sans'", color: '#99C3C3' }}>
                 No vessel reported for this container yet — nothing to plot.
               </div>
             )}
             {vesselName && vesselQuery.isPending && (
-              <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', font: "500 13px 'Instrument Sans'", color: '#7A8B97' }}>
+              <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', font: "500 13px 'Instrument Sans'", color: '#99C3C3' }}>
                 Resolving {vesselName}'s position…
               </div>
             )}
             {vesselName && vesselQuery.isError && (
-              <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px', textAlign: 'center', font: "500 13px 'Instrument Sans'", color: '#E0BC85' }}>
+              <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px', textAlign: 'center', font: "500 13px 'Instrument Sans'", color: '#F2BD7A' }}>
                 {vesselQuery.error instanceof ApiError ? vesselQuery.error.detail.message : 'Vessel position lookup failed.'}
               </div>
             )}
             {vesselName && vesselQuery.isSuccess && !vesselQuery.data && (
-              <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px', textAlign: 'center', font: "500 13px 'Instrument Sans'", color: '#7A8B97' }}>
+              <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px', textAlign: 'center', font: "500 13px 'Instrument Sans'", color: '#99C3C3' }}>
                 Couldn't find a live AIS position for {vesselName}.
               </div>
             )}
@@ -245,7 +273,7 @@ export function LiveDetailPage(): React.ReactElement {
                   style={{ width: '100%', flex: 1, border: 0, display: 'block' }}
                 />
                 {vesselQuery.data && vesselQuery.data.matchCount > 1 && (
-                  <div style={{ padding: '8px 14px', font: "500 10.5px 'Instrument Sans'", color: '#7A8B97', borderTop: '1px solid rgba(255,255,255,.08)' }}>
+                  <div style={{ padding: '8px 14px', font: "500 10.5px 'Instrument Sans'", color: '#99C3C3', borderTop: '1px solid rgba(255,255,255,.08)' }}>
                     Approximate — {vesselQuery.data.matchCount} vessels matched the name "{vesselName}"; showing the
                     first.
                   </div>

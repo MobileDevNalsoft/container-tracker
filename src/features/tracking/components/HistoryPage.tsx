@@ -66,7 +66,7 @@ function buildRow(c: ContainerRecord): RowModel {
     podName: dest.name,
     eta: arrived && atIdx > IDX.pod_arrive! ? fmtD(eta) : `${fmtD(eta)} ${fmtT(eta)}`,
     etaDelta: c.slip > 0 ? `+${c.slip}d vs original` : arrived ? 'arrived' : etaDays >= 0 ? `in ${etaDays} days` : '',
-    etaDeltaColor: c.slip > 0 ? '#A82C1F' : '#7A6E52',
+    etaDeltaColor: c.slip > 0 ? '#DC2626' : '#64748B',
     lfd: lfd ? fmtD(lfd) : '—',
     lfdSub: lfd
       ? lfdDays! < 0
@@ -77,11 +77,11 @@ function buildRow(c: ContainerRecord): RowModel {
       : arrived
         ? 'not set'
         : 'after discharge',
-    lfdColor: lfd && lfdDays !== null && lfdDays <= 1 ? '#A82C1F' : '#4A4030',
+    lfdColor: lfd && lfdDays !== null && lfdDays <= 1 ? '#DC2626' : '#64748B',
     spine: SPINE.map((s) => {
       const target = IDX[s.upto]!;
-      const bg = atIdx >= target ? '#4FA396' : atIdx >= target - 2 ? '#BFDFD8' : '#E7D6AE';
-      return { name: s.name, bg: sev === 'critical' && atIdx < target && atIdx >= target - 2 ? '#F3C9BF' : bg };
+      const bg = atIdx >= target ? '#587B7F' : atIdx >= target - 2 ? '#E1EAEA' : '#E1EAEA';
+      return { name: s.name, bg: sev === 'critical' && atIdx < target && atIdx >= target - 2 ? '#E1EAEA' : bg };
     }),
     chips: c.flags.map((f) => ({ label: f.chip, detail: `${f.label} — ${f.detail}`, sev: f.sev })),
     updated: lastDone ? rel(lastDone.t) : '',
@@ -114,19 +114,19 @@ export function HistoryPage(): React.ReactElement {
   const crit = CONTAINERS.filter((c) => worst(c) === 'critical').length;
 
   const statDefs: Array<{ label: string; value: string | number; unit: string; sub: string; dot: string; k: string; hot?: boolean }> = [
-    { label: 'Tracked by you', value: CONTAINERS.length, unit: 'boxes', sub: 'across 8 carriers', dot: '#33414A', k: 'all' },
-    { label: 'In transit', value: onWater, unit: 'boxes', sub: 'avg 6.1 days to arrival', dot: '#4FA396', k: 'water' },
+    { label: 'Tracked by you', value: CONTAINERS.length, unit: 'boxes', sub: 'across 8 carriers', dot: '#1E293B', k: 'all' },
+    { label: 'In transit', value: onWater, unit: 'boxes', sub: 'avg 6.1 days to arrival', dot: '#587B7F', k: 'water' },
     { label: 'At port', value: atPort, unit: 'boxes', sub: 'awaiting clearance or pickup', dot: '#2A5E90', k: 'available' },
-    { label: 'Needs attention', value: attention, unit: 'boxes', sub: `${crit} critical · ${attention - crit} watch`, dot: '#C4372A', k: 'attention', hot: true },
+    { label: 'Needs attention', value: attention, unit: 'boxes', sub: `${crit} critical · ${attention - crit} watch`, dot: '#EF4444', k: 'attention', hot: true },
     {
       label: 'LFD ≤ 2 days',
       value: CONTAINERS.filter((c) => {
         const l = lfdOf(c);
         return l && (l - NOW.getTime()) / DAY < 2;
       }).length,
-      unit: 'boxes', sub: 'free time about to expire', dot: '#D08A16', k: 'attention',
+      unit: 'boxes', sub: 'free time about to expire', dot: '#C4851A', k: 'attention',
     },
-    { label: 'D&D exposure', value: '₹41.2K', unit: '', sub: 'accrued this month', dot: '#8A5A10', k: 'attention' },
+    { label: 'D&D exposure', value: '₹41.2K', unit: '', sub: 'accrued this month', dot: '#B45309', k: 'attention' },
   ];
 
   const activeView = VIEWS.find((v) => v.k === view) || VIEWS[0]!;
@@ -137,7 +137,7 @@ export function HistoryPage(): React.ReactElement {
 
   const rowStyle: CSSProperties = {
     display: 'grid', gridTemplateColumns: GRID_COLUMNS, alignItems: 'center', padding: '0 14px',
-    minHeight: '58px', borderBottom: '1px solid #EDE0BC', cursor: 'pointer', position: 'relative',
+    minHeight: '58px', borderBottom: '1px solid #E1EAEA', cursor: 'pointer', position: 'relative',
   };
 
   return (
@@ -145,13 +145,13 @@ export function HistoryPage(): React.ReactElement {
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: '18px', marginBottom: '20px' }}>
         <div>
           <h1 style={{ margin: '0 0 5px', font: "700 25px/1.1 'Instrument Sans'", letterSpacing: '-.028em' }}>Tracking history</h1>
-          <p style={{ margin: 0, fontSize: '13px', color: '#8C7F60' }}>
+          <p style={{ margin: 0, fontSize: '13px', color: '#64748B' }}>
             Every container you have looked up, newest first · {attention} need attention · sources refreshed 2 minutes ago
           </p>
         </div>
         <div style={{ flex: 1 }} />
-        <button style={{ height: '33px', padding: '0 13px', borderRadius: '8px', border: '1px solid #D6C08F', background: '#fff', font: "500 12.5px 'Instrument Sans'", display: 'flex', alignItems: 'center', gap: '7px' }}>
-          <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="#574B34" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
+        <button style={{ height: '33px', padding: '0 13px', borderRadius: '8px', border: '1px solid #C3D5D6', background: '#fff', font: "500 12.5px 'Instrument Sans'", display: 'flex', alignItems: 'center', gap: '7px' }}>
+          <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="#64748B" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
             <path d="M10 3v10m0 0 3.5-3.5M10 13 6.5 9.5M4 16h12" />
           </svg>
           Export CSV
@@ -160,9 +160,9 @@ export function HistoryPage(): React.ReactElement {
           onClick={() => {
             navigate(AppRoutes.share);
           }}
-          style={{ height: '33px', padding: '0 13px', borderRadius: '8px', border: '1px solid #D6C08F', background: '#fff', font: "500 12.5px 'Instrument Sans'", display: 'flex', alignItems: 'center', gap: '7px' }}
+          style={{ height: '33px', padding: '0 13px', borderRadius: '8px', border: '1px solid #C3D5D6', background: '#fff', font: "500 12.5px 'Instrument Sans'", display: 'flex', alignItems: 'center', gap: '7px' }}
         >
-          <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="#574B34" strokeWidth={1.6} strokeLinecap="round">
+          <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="#64748B" strokeWidth={1.6} strokeLinecap="round">
             <path d="M8.5 11.5a3 3 0 0 0 4.2 0l2.4-2.4a3 3 0 0 0-4.2-4.2l-.7.7" />
             <path d="M11.5 8.5a3 3 0 0 0-4.2 0l-2.4 2.4a3 3 0 0 0 4.2 4.2l.7-.7" />
           </svg>
@@ -179,25 +179,25 @@ export function HistoryPage(): React.ReactElement {
               else setView(s.k);
             })}
             style={{
-              background: s.hot ? '#33414A' : '#fff', border: `1px solid ${s.hot ? '#33414A' : '#DFCBA0'}`,
+              background: s.hot ? '#1E293B' : '#fff', border: `1px solid ${s.hot ? '#1E293B' : '#C3D5D6'}`,
               borderRadius: '11px', padding: '14px 15px 13px', cursor: 'pointer', boxShadow: '0 1px 2px rgba(13,20,26,.04)',
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '9px' }}>
               <span style={{ width: '6px', height: '6px', borderRadius: '2px', background: s.dot }} />
-              <span style={{ font: "500 9.5px 'IBM Plex Mono',monospace", letterSpacing: '.09em', textTransform: 'uppercase', color: s.hot ? '#8FA3B0' : '#7A6E52', whiteSpace: 'nowrap' }}>{s.label}</span>
+              <span style={{ font: "500 9.5px 'IBM Plex Mono',monospace", letterSpacing: '.09em', textTransform: 'uppercase', color: s.hot ? '#94A3B8' : '#64748B', whiteSpace: 'nowrap' }}>{s.label}</span>
             </div>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: '5px' }}>
-              <span style={{ font: "600 26px/1 'Instrument Sans'", letterSpacing: '-.035em', color: s.hot ? '#fff' : '#33414A' }}>{s.value}</span>
-              <span style={{ fontSize: '11px', color: s.hot ? '#8FA3B0' : '#7A6E52' }}>{s.unit}</span>
+              <span style={{ font: "600 26px/1 'Instrument Sans'", letterSpacing: '-.035em', color: s.hot ? '#fff' : '#1E293B' }}>{s.value}</span>
+              <span style={{ fontSize: '11px', color: s.hot ? '#94A3B8' : '#64748B' }}>{s.unit}</span>
             </div>
-            <div style={{ marginTop: '7px', fontSize: '11px', color: s.hot ? '#7A8B97' : '#7A6E52' }}>{s.sub}</div>
+            <div style={{ marginTop: '7px', fontSize: '11px', color: s.hot ? '#99C3C3' : '#64748B' }}>{s.sub}</div>
           </div>
         ))}
       </div>
 
-      <div style={{ background: '#fff', border: '1px solid #DFCBA0', borderRadius: '12px', overflow: 'hidden', boxShadow: '0 1px 2px rgba(13,20,26,.04)' }}>
-        <div style={{ display: 'flex', alignItems: 'stretch', borderBottom: '1px solid #E7D6AE', padding: '0 6px', overflowX: 'auto' }}>
+      <div style={{ background: '#fff', border: '1px solid #C3D5D6', borderRadius: '12px', overflow: 'hidden', boxShadow: '0 1px 2px rgba(13,20,26,.04)' }}>
+        <div style={{ display: 'flex', alignItems: 'stretch', borderBottom: '1px solid #E1EAEA', padding: '0 6px', overflowX: 'auto' }}>
           {VIEWS.map((v) => {
             const on = v.k === view;
             const n = cnt(v.k);
@@ -209,43 +209,43 @@ export function HistoryPage(): React.ReactElement {
                 }}
                 style={{
                   height: '42px', padding: '0 13px', border: 0, background: 'transparent', display: 'flex', alignItems: 'center', gap: '7px',
-                  font: `${on ? '600' : '500'} 12.5px 'Instrument Sans'`, color: on ? '#33414A' : '#8C7F60',
-                  boxShadow: on ? 'inset 0 -2px 0 #D3A253' : 'none', whiteSpace: 'nowrap', flex: 'none',
+                  font: `${on ? '600' : '500'} 12.5px 'Instrument Sans'`, color: on ? '#1E293B' : '#64748B',
+                  boxShadow: on ? 'inset 0 -2px 0 #F2BD7A' : 'none', whiteSpace: 'nowrap', flex: 'none',
                 }}
               >
                 {v.label}
-                <span style={{ font: "500 10px 'IBM Plex Mono',monospace", padding: '2px 5px', borderRadius: '4px', background: on ? '#ECDFBE' : '#F3E9D3', color: on ? '#5C5138' : '#8C7F60' }}>{n}</span>
+                <span style={{ font: "500 10px 'IBM Plex Mono',monospace", padding: '2px 5px', borderRadius: '4px', background: on ? '#E1EAEA' : '#F0F4F4', color: on ? '#64748B' : '#64748B' }}>{n}</span>
               </button>
             );
           })}
           <div style={{ flex: 1, minWidth: '12px' }} />
-          <button style={{ alignSelf: 'center', height: '26px', padding: '0 10px', marginLeft: '8px', borderRadius: '6px', border: '1px dashed #CDB47E', background: 'transparent', font: "500 11.5px 'Instrument Sans'", color: '#8C7F60', flex: 'none' }}>
+          <button style={{ alignSelf: 'center', height: '26px', padding: '0 10px', marginLeft: '8px', borderRadius: '6px', border: '1px dashed #99C3C3', background: 'transparent', font: "500 11.5px 'Instrument Sans'", color: '#64748B', flex: 'none' }}>
             ＋ New view
           </button>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 14px', borderBottom: '1px solid #E7D6AE', background: '#F7EFDD' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 14px', borderBottom: '1px solid #E1EAEA', background: '#F0F4F4' }}>
           {['Carrier', 'Origin', 'Destination', 'Status', 'ETA window'].map((label) => (
-            <button key={label} style={{ height: '27px', padding: '0 10px', borderRadius: '6px', border: '1px solid #DFDACD', background: '#fff', font: "500 11.5px 'Instrument Sans'", color: '#5C5138', display: 'flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap', flex: 'none' }}>
+            <button key={label} style={{ height: '27px', padding: '0 10px', borderRadius: '6px', border: '1px solid #E1EAEA', background: '#fff', font: "500 11.5px 'Instrument Sans'", color: '#64748B', display: 'flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap', flex: 'none' }}>
               {label}
-              <svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="#AA9C7C" strokeWidth={1.6} strokeLinecap="round">
+              <svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="#C3D5D6" strokeWidth={1.6} strokeLinecap="round">
                 <path d="M2 4l3 3 3-3" />
               </svg>
             </button>
           ))}
           <div style={{ flex: 1 }} />
-          <span style={{ font: "500 11px 'IBM Plex Mono',monospace", color: '#7A6E52' }}>{rows.length} of {CONTAINERS.length} shown</span>
-          <button style={{ height: '27px', width: '27px', borderRadius: '6px', border: '1px solid #DFDACD', background: '#fff', display: 'grid', placeItems: 'center' }}>
-            <svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="#5C5138" strokeWidth={1.6} strokeLinecap="round">
+          <span style={{ font: "500 11px 'IBM Plex Mono',monospace", color: '#64748B' }}>{rows.length} of {CONTAINERS.length} shown</span>
+          <button style={{ height: '27px', width: '27px', borderRadius: '6px', border: '1px solid #E1EAEA', background: '#fff', display: 'grid', placeItems: 'center' }}>
+            <svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="#64748B" strokeWidth={1.6} strokeLinecap="round">
               <path d="M4 6h12M4 10h12M4 14h8" />
             </svg>
           </button>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: GRID_COLUMNS, alignItems: 'center', padding: '0 14px', height: '36px', borderBottom: '1px solid #E7D6AE', background: '#F7EFDD' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: GRID_COLUMNS, alignItems: 'center', padding: '0 14px', height: '36px', borderBottom: '1px solid #E1EAEA', background: '#F0F4F4' }}>
           <span />
           {COLS.map((c) => (
-            <span key={c.label} style={{ font: "500 9.5px 'IBM Plex Mono',monospace", letterSpacing: '.1em', textTransform: 'uppercase', color: '#7A6E52', textAlign: c.align }}>
+            <span key={c.label} style={{ font: "500 9.5px 'IBM Plex Mono',monospace", letterSpacing: '.1em', textTransform: 'uppercase', color: '#64748B', textAlign: c.align }}>
               {c.label}
             </span>
           ))}
@@ -260,16 +260,16 @@ export function HistoryPage(): React.ReactElement {
             style={rowStyle}
           >
             <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: '3px', background: r.edgeColor }} />
-            <span style={{ width: '14px', height: '14px', borderRadius: '3px', border: '1.5px solid #CDB47E', background: '#fff' }} />
+            <span style={{ width: '14px', height: '14px', borderRadius: '3px', border: '1.5px solid #99C3C3', background: '#fff' }} />
             <div style={{ paddingRight: '12px' }}>
-              <div style={{ font: "500 11.5px 'IBM Plex Mono',monospace", color: '#5C5138' }}>{r.tracked}</div>
-              <div style={{ marginTop: '2px', fontSize: '10px', color: '#9C8F70' }}>{r.trackedRel}</div>
+              <div style={{ font: "500 11.5px 'IBM Plex Mono',monospace", color: '#64748B' }}>{r.tracked}</div>
+              <div style={{ marginTop: '2px', fontSize: '10px', color: '#94A3B8' }}>{r.trackedRel}</div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '9px', paddingRight: '12px' }}>
               <span style={{ width: '30px', height: '22px', flex: 'none', borderRadius: '4px', background: r.ccBg, color: r.ccFg, font: "600 9px/22px 'IBM Plex Mono',monospace", textAlign: 'center', letterSpacing: '.03em' }}>{r.cc}</span>
               <div style={{ minWidth: 0 }}>
-                <div style={{ font: "600 12.5px 'IBM Plex Mono',monospace", letterSpacing: '.035em', color: '#33414A' }}>{r.c.no}</div>
-                <div style={{ marginTop: '3px', fontSize: '10.5px', color: '#7A6E52' }}>{r.spec}</div>
+                <div style={{ font: "600 12.5px 'IBM Plex Mono',monospace", letterSpacing: '.035em', color: '#1E293B' }}>{r.c.no}</div>
+                <div style={{ marginTop: '3px', fontSize: '10.5px', color: '#64748B' }}>{r.spec}</div>
               </div>
             </div>
             <div style={{ paddingRight: '16px' }}>
@@ -283,20 +283,20 @@ export function HistoryPage(): React.ReactElement {
               </div>
             </div>
             <div>
-              <div style={{ font: "500 11.5px 'IBM Plex Mono',monospace", color: '#4A4030', letterSpacing: '.01em' }}>{r.c.vessel}</div>
-              <div style={{ marginTop: '2px', fontSize: '10.5px', color: '#7A6E52' }}>{r.voyLabel}</div>
+              <div style={{ font: "500 11.5px 'IBM Plex Mono',monospace", color: '#64748B', letterSpacing: '.01em' }}>{r.c.vessel}</div>
+              <div style={{ marginTop: '2px', fontSize: '10.5px', color: '#64748B' }}>{r.voyLabel}</div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
               <div>
                 <div style={{ font: "600 11px 'IBM Plex Mono',monospace", letterSpacing: '.05em' }}>{r.polCode}</div>
-                <div style={{ marginTop: '2px', fontSize: '10px', color: '#7A6E52' }}>{r.polName}</div>
+                <div style={{ marginTop: '2px', fontSize: '10px', color: '#64748B' }}>{r.polName}</div>
               </div>
-              <svg width="13" height="9" viewBox="0 0 14 9" fill="none" stroke="#C2AD84" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round">
+              <svg width="13" height="9" viewBox="0 0 14 9" fill="none" stroke="#C3D5D6" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round">
                 <path d="M1 4.5h11M9 1.5l3 3-3 3" />
               </svg>
               <div>
                 <div style={{ font: "600 11px 'IBM Plex Mono',monospace", letterSpacing: '.05em' }}>{r.podCode}</div>
-                <div style={{ marginTop: '2px', fontSize: '10px', color: '#7A6E52' }}>{r.podName}</div>
+                <div style={{ marginTop: '2px', fontSize: '10px', color: '#64748B' }}>{r.podName}</div>
               </div>
             </div>
             <div>
@@ -305,7 +305,7 @@ export function HistoryPage(): React.ReactElement {
             </div>
             <div>
               <div style={{ font: "600 11.5px 'IBM Plex Mono',monospace", color: r.lfdColor }}>{r.lfd}</div>
-              <div style={{ marginTop: '2px', fontSize: '10px', color: '#7A6E52' }}>{r.lfdSub}</div>
+              <div style={{ marginTop: '2px', fontSize: '10px', color: '#64748B' }}>{r.lfdSub}</div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap', paddingRight: '10px' }}>
               {r.chips.map((chip) => (
@@ -323,8 +323,8 @@ export function HistoryPage(): React.ReactElement {
               ))}
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', justifyContent: 'flex-end' }}>
-              <span style={{ fontSize: '11px', color: '#8C7F60' }}>{r.updated}</span>
-              <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="#C2AD84" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round">
+              <span style={{ fontSize: '11px', color: '#64748B' }}>{r.updated}</span>
+              <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="#C3D5D6" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round">
                 <path d="M8 5l5 5-5 5" />
               </svg>
             </div>

@@ -68,7 +68,7 @@ describe('tracking screens', () => {
         </Routes>
       </MemoryRouter>,
     );
-    expect(screen.getByText('TIDELINE')).toBeInTheDocument();
+    expect(screen.getByText('NALSOFT')).toBeInTheDocument();
     expect(screen.getByText('outlet content')).toBeInTheDocument();
   });
 

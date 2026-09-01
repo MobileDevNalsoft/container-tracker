@@ -49,7 +49,7 @@ function ProfileMenu(): React.ReactElement {
 
   const trigger = useHoverStyle(
     { display: 'flex', alignItems: 'center', gap: '9px', height: '40px', padding: '0 6px 0 4px', borderRadius: '10px', border: '1px solid transparent', background: 'transparent' },
-    { background: '#EBDCB8' },
+    { background: '#E1EAEA' },
   );
 
   return (
@@ -64,14 +64,14 @@ function ProfileMenu(): React.ReactElement {
       >
         <span
           style={{
-            width: '30px', height: '30px', borderRadius: '50%', background: '#3E4B52', border: '1px solid #55646C',
+            width: '30px', height: '30px', borderRadius: '50%', background: '#2B3E40', border: '1px solid #3A5255',
             display: 'grid', placeItems: 'center', font: "600 10px 'IBM Plex Mono',monospace", color: '#fff', letterSpacing: '.04em',
           }}
         >
           {CURRENT_USER_INITIALS}
         </span>
-        <span style={{ font: "600 12.5px 'Instrument Sans'", color: '#33414A', whiteSpace: 'nowrap' }}>{CURRENT_USER_NAME}</span>
-        <svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="#8C7F60" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" style={{ transform: open ? 'rotate(180deg)' : 'none' }}>
+        <span style={{ font: "600 12.5px 'Instrument Sans'", color: '#1E293B', whiteSpace: 'nowrap' }}>{CURRENT_USER_NAME}</span>
+        <svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="#64748B" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" style={{ transform: open ? 'rotate(180deg)' : 'none' }}>
           <path d="M5 7.5l5 5 5-5" />
         </svg>
       </button>
@@ -79,20 +79,20 @@ function ProfileMenu(): React.ReactElement {
       {open && (
         <div
           style={{
-            position: 'absolute', top: '48px', right: 0, minWidth: '220px', background: '#fff', border: '1px solid #DFCBA0',
+            position: 'absolute', top: '48px', right: 0, minWidth: '220px', background: '#fff', border: '1px solid #C3D5D6',
             borderRadius: '10px', boxShadow: '0 18px 44px rgba(13,20,26,.14)', overflow: 'hidden', animation: 'tl-rise .16s ease-out', zIndex: 50,
           }}
         >
-          <div style={{ padding: '12px 14px', borderBottom: '1px solid #EBDCB8' }}>
-            <div style={{ font: "600 13px 'Instrument Sans'", color: '#33414A' }}>{CURRENT_USER_NAME}</div>
-            <div style={{ marginTop: '2px', font: "500 11px 'IBM Plex Mono',monospace", color: '#8C7F60' }}>Operations</div>
+          <div style={{ padding: '12px 14px', borderBottom: '1px solid #E1EAEA' }}>
+            <div style={{ font: "600 13px 'Instrument Sans'", color: '#1E293B' }}>{CURRENT_USER_NAME}</div>
+            <div style={{ marginTop: '2px', font: "500 11px 'IBM Plex Mono',monospace", color: '#64748B' }}>Operations</div>
           </div>
           <button
             onClick={() => {
               setOpen(false);
               flash('Logged out');
             }}
-            style={{ display: 'flex', alignItems: 'center', gap: '9px', width: '100%', height: '40px', padding: '0 14px', border: 0, background: 'transparent', font: "500 12.5px 'Instrument Sans'", color: '#A82C1F', textAlign: 'left' }}
+            style={{ display: 'flex', alignItems: 'center', gap: '9px', width: '100%', height: '40px', padding: '0 14px', border: 0, background: 'transparent', font: "500 12.5px 'Instrument Sans'", color: '#DC2626', textAlign: 'left' }}
           >
             <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round">
               <path d="M8 17H4.5a1.5 1.5 0 0 1-1.5-1.5v-11A1.5 1.5 0 0 1 4.5 3H8M13.5 14l4-4-4-4M17.3 10H8" />
@@ -112,22 +112,42 @@ export function TrackingShell(): React.ReactElement {
   return (
     <div
       style={{
-        minHeight: '100vh', minWidth: '1420px', display: 'flex', flexDirection: 'column', background: '#F1E4C9', color: '#33414A',
-        backgroundImage: 'radial-gradient(#E4CFA0 1px,transparent 1px)', backgroundSize: '26px 26px',
+        minHeight: '100vh', minWidth: '1420px', display: 'flex', flexDirection: 'column', background: '#F5F7F7', color: '#1E293B',
+        backgroundImage: 'radial-gradient(#E1EAEA 1px,transparent 1px)', backgroundSize: '26px 26px',
       }}
     >
       <header
         style={{
-          height: '58px', flex: 'none', background: 'rgba(255,255,255,.86)', backdropFilter: 'blur(10px)',
-          borderBottom: '1px solid #DFCBA0', display: 'flex', alignItems: 'center', gap: '18px', padding: '0 24px',
+          height: '76px', flex: 'none', background: 'rgba(255,255,255,.86)', backdropFilter: 'blur(10px)',
+          borderBottom: '1px solid #C3D5D6', display: 'flex', alignItems: 'center', gap: '18px', padding: '0 24px',
           position: 'sticky', top: 0, zIndex: 30,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: '9px', width: '196px', flex: 'none' }}>
-          <span style={{ font: "700 15px/1 'Instrument Sans'", letterSpacing: '-.02em' }}>TIDELINE</span>
-          <span style={{ font: "500 9px/1 'IBM Plex Mono',monospace", letterSpacing: '.13em', color: '#7A6E52', textTransform: 'uppercase' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', flex: 'none' }}>
+          <div
+            style={{
+              fontSize: 32,
+              color: 'rgba(196, 21, 18, 1)',
+              letterSpacing: '0.06em',
+              fontFamily: '"Ethnocentric Rg", system-ui, sans-serif',
+              lineHeight: 1.1,
+              textShadow: '0 4px 16px rgba(196, 21, 18, 0.15)',
+            }}
+          >
+            NALSOFT
+          </div>
+          <div
+            style={{
+              color: '#A8A29E',
+              fontFamily: 'Inter, sans-serif',
+              fontWeight: 800,
+              fontSize: 14,
+              letterSpacing: '0.2em',
+              marginTop: 4,
+            }}
+          >
             {crumbFor(location.pathname)}
-          </span>
+          </div>
         </div>
 
         <div style={{ flex: 1 }} />
@@ -143,11 +163,11 @@ export function TrackingShell(): React.ReactElement {
           style={{
             position: 'fixed', bottom: '24px', left: '50%', transform: 'translateX(-50%)', zIndex: 80,
             display: 'flex', alignItems: 'center', gap: '10px', height: '40px', padding: '0 16px', borderRadius: '10px',
-            background: '#33414A', color: '#fff', boxShadow: '0 12px 32px rgba(13,20,26,.28)', font: "500 12.5px 'Instrument Sans'",
+            background: '#1E293B', color: '#fff', boxShadow: '0 12px 32px rgba(13,20,26,.28)', font: "500 12.5px 'Instrument Sans'",
             animation: 'tl-rise .2s ease-out',
           }}
         >
-          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="#63B4A6" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="#709FA2" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
             <path d="M4.5 10.5l3.5 3.5 7.5-8" />
           </svg>
           {toast}

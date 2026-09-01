@@ -8,7 +8,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { checkDigit } from '../domain/format';
 import { SEED_REQS } from '../domain/containers-data';
@@ -28,6 +28,25 @@ function renderTrackPage(): void {
   );
 }
 
+/** Unlike `renderTrackPage`, this actually wires up a `/live/:shippingLine/:no`
+ * route so a real navigation away from the Track page is observable — the
+ * bare `renderTrackPage` helper has no such route, so a `navigate()` call
+ * there only changes the in-memory history silently, without proving
+ * anything actually left the page. */
+function renderTrackPageWithLiveRoute(): void {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={['/']}>
+        <Routes>
+          <Route path="/" element={<TrackPage />} />
+          <Route path="/live/:shippingLine/:no" element={<div>live detail page opened</div>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
 describe('live carrier lookup on the Track page', () => {
   beforeAll(() => {
     server.listen({ onUnhandledRequest: 'error' });
@@ -35,7 +54,14 @@ describe('live carrier lookup on the Track page', () => {
   beforeEach(() => {
     // The tracking store is a module singleton — reset it so one test's
     // submitted request can't linger into the next.
-    useTrackingStore.setState({ reqs: SEED_REQS, trackError: null, trackFix: null, toast: null, subscriptions: {} });
+    useTrackingStore.setState({
+      reqs: SEED_REQS,
+      trackError: null,
+      trackFix: null,
+      toast: null,
+      subscriptions: {},
+      liveNavigatedIds: {},
+    });
   });
   afterEach(() => {
     server.resetHandlers();
@@ -76,13 +102,34 @@ describe('live carrier lookup on the Track page', () => {
     expect(screen.getByText('Loaded on vessel')).toBeInTheDocument();
   });
 
+  it('navigates straight to the live detail page once a fresh search resolves, instead of staying on the Track page', async () => {
+    const head = 'MSCU3002003';
+    const liveNumber = head + String(checkDigit(head));
+
+    server.use(
+      http.get('http://localhost:3000/jsoncargo-api/api/v1/containers/:no/', () =>
+        HttpResponse.json({ data: { container_status: 'Loaded on vessel', current_vessel_name: 'MSC FLORENTIA' } }),
+      ),
+    );
+
+    const user = userEvent.setup();
+    renderTrackPageWithLiveRoute();
+
+    await user.type(screen.getByPlaceholderText(/e\.g\. MSCU7314020/), liveNumber);
+    await user.click(screen.getByRole('button', { name: /track shipment/i }));
+
+    expect(await screen.findByText('live detail page opened')).toBeInTheDocument();
+  });
+
   it('shows a real API error inline when the live lookup fails', async () => {
     const head = 'MSCU2002003';
     const liveNumber = head + String(checkDigit(head));
 
     server.use(
       http.get('http://localhost:3000/jsoncargo-api/api/v1/containers/:no/', () =>
-        HttpResponse.json({ message: 'Container not found' }, { status: 404 }),
+        // Real shape confirmed live: {"error":{"title":...}}, never
+        // {"message":...}.
+        HttpResponse.json({ error: { title: 'Container not found' } }, { status: 404 }),
       ),
     );
 

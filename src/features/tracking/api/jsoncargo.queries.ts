@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { findNearbyPorts, getLiveContainer, getVesselPositionByName, resolvePortByName } from './jsoncargo.api';
+import { findNearbyPorts, getContainersByBillOfLading, getLiveContainer, getVesselPositionByName, resolvePortByName } from './jsoncargo.api';
 import type { VesselPositionResult } from './jsoncargo.api';
-import type { LiveContainerSnapshot, NearbyPort } from './jsoncargo.transformers';
+import type { BillOfLadingContainers, LiveContainerSnapshot, NearbyPort } from './jsoncargo.transformers';
 import type { JsonCargoShippingLine } from './jsoncargo.types';
 
 export function liveContainerQueryKey(trackingNumber: string, shippingLine: string): unknown[] {
@@ -73,5 +73,22 @@ export function usePortByName(name: string | null, enabled: boolean): UseQueryRe
     queryFn: ({ signal }) => resolvePortByName(name!, { signal }),
     enabled: enabled && !!name,
     staleTime: 24 * 60 * 60_000,
+  });
+}
+
+/** Resolves the containers listed under a bill of lading — the search itself
+ * is an explicit, user-triggered lookup like `useLiveContainer`, so it gets
+ * the same 60s staleTime rather than the longer caches reserved for
+ * reference data that can't change. */
+export function useContainersByBillOfLading(
+  billOfLading: string,
+  shippingLine: JsonCargoShippingLine | null,
+  enabled: boolean,
+): UseQueryResult<BillOfLadingContainers> {
+  return useQuery({
+    queryKey: ['jsoncargo', 'bol', billOfLading, shippingLine ?? 'UNRESOLVED'],
+    queryFn: ({ signal }) => getContainersByBillOfLading(billOfLading, shippingLine!, { signal }),
+    enabled: enabled && !!shippingLine && !!billOfLading,
+    staleTime: 60_000,
   });
 }
