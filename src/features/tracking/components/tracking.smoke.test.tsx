@@ -88,7 +88,24 @@ describe('tracking screens', () => {
     expect(screen.getByText('Reported by 2 sources')).toBeInTheDocument();
   });
 
-  it('filters the header search results as the user types', async () => {
+  it('trims the header down to the wordmark and profile menu — no search, live badge, bell, or add-tracking button', () => {
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <Routes>
+          <Route element={<TrackingShell />}>
+            <Route index element={<div>outlet content</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByPlaceholderText(/Search container/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/LIVE · synced/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Add tracking/)).not.toBeInTheDocument();
+    expect(screen.getByText('Rohan Kapoor')).toBeInTheDocument();
+  });
+
+  it('opens the profile menu and logs out on click, closing the menu and flashing a toast', async () => {
     const user = userEvent.setup();
     render(
       <MemoryRouter initialEntries={['/']}>
@@ -100,8 +117,33 @@ describe('tracking screens', () => {
       </MemoryRouter>,
     );
 
-    await user.type(screen.getByPlaceholderText(/Search container/), 'MSCU7314020');
-    expect(await screen.findByText(/match.*for/)).toBeInTheDocument();
-    expect(screen.getAllByText('MSCU 731 4020').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: /Log out/ })).not.toBeInTheDocument();
+    await user.click(screen.getByText('Rohan Kapoor'));
+
+    const logoutBtn = screen.getByRole('button', { name: /Log out/ });
+    expect(logoutBtn).toBeInTheDocument();
+    await user.click(logoutBtn);
+
+    expect(await screen.findByText('Logged out')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Log out/ })).not.toBeInTheDocument();
+  });
+
+  it('closes the profile menu when clicking outside it', async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <Routes>
+          <Route element={<TrackingShell />}>
+            <Route index element={<div>outlet content</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await user.click(screen.getByText('Rohan Kapoor'));
+    expect(screen.getByRole('button', { name: /Log out/ })).toBeInTheDocument();
+
+    await user.click(screen.getByText('outlet content'));
+    expect(screen.queryByRole('button', { name: /Log out/ })).not.toBeInTheDocument();
   });
 });
