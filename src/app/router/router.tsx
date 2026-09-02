@@ -43,6 +43,14 @@ const routes: RouteObject[] = [
             },
           },
           {
+            path: '/track/:containerNumber',
+            hydrateFallbackElement: <LoadingState />,
+            lazy: async () => {
+              const { TrackDeepLinkPage } = await import('@/features/tracking/components/TrackDeepLinkPage');
+              return { Component: TrackDeepLinkPage };
+            },
+          },
+          {
             path: AppRoutes.history,
             hydrateFallbackElement: <LoadingState />,
             lazy: async () => {

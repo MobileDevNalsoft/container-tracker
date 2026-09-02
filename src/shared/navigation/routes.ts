@@ -13,6 +13,10 @@ export const AppRoutes = {
   root: '/',
   login: '/login',
   history: '/history',
+  // Deep-link entry point for another application embedding this one: it
+  // hands us a bare container number and expects to land straight in a
+  // search for it, with no UI of its own — see TrackDeepLinkPage.
+  trackDeepLink: (containerNumber: string): string => `/track/${encodeURIComponent(containerNumber)}`,
   trackingDetail: (id: string): string => `/tracking/${id}`,
   liveDetail: (shippingLine: string, trackingNumber: string): string =>
     `/live/${shippingLine}/${encodeURIComponent(trackingNumber)}`,

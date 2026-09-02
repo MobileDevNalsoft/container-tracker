@@ -19,8 +19,6 @@ import type { JsonCargoShippingLine } from '../api/jsoncargo.types';
 
 type SearchMode = 'container' | 'bol';
 
-const SAMPLE_NUMBER = 'MSCU7314020';
-
 function detection(track: string): { text: string | null; ok: boolean } {
   const tokens = track
     .trim()
@@ -47,19 +45,6 @@ function trackButtonLabel(track: string): string {
 interface RequestCardModel {
   req: TrackingRequest;
   container: ContainerRecord | null;
-}
-
-function QuickAction({ icon, label }: { icon: React.ReactNode; label: string }): React.ReactElement {
-  const hover = useHoverStyle(
-    { display: 'flex', alignItems: 'center', gap: '7px', border: 0, background: 'transparent', padding: 0, font: "500 12.5px 'Instrument Sans'", color: '#64748B', whiteSpace: 'nowrap' },
-    { color: '#4B686C' },
-  );
-  return (
-    <button style={hover.style} onMouseEnter={hover.onMouseEnter} onMouseLeave={hover.onMouseLeave}>
-      {icon}
-      {label}
-    </button>
-  );
 }
 
 function RequestCard({ model, rawInput }: { model: RequestCardModel; rawInput: string }): React.ReactElement {
@@ -175,23 +160,6 @@ function RequestCard({ model, rawInput }: { model: RequestCardModel; rawInput: s
             ))}
             <span style={{ fontSize: '12px', color: '#64748B' }}>querying live sources…</span>
           </div>
-        </div>
-      )}
-
-      {req.state === 'fail' && (
-        <div style={{ marginTop: '14px', display: 'flex', alignItems: 'flex-start', gap: '10px', padding: '12px 14px', borderRadius: '9px', background: '#FBE1E5', border: '1px solid #D1A3AB' }}>
-          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="#EF4444" strokeWidth={1.8} strokeLinecap="round" style={{ flex: 'none', marginTop: '1px' }}>
-            <circle cx={10} cy={10} r={7} />
-            <path d="M10 6.6v4M10 13.4h.01" />
-          </svg>
-          <span style={{ fontSize: '12.5px', lineHeight: 1.5, color: '#DC2626', flex: 1 }}>
-            {req.carrier
-              ? `We could not find any tracking details for this number on ${req.carrier}. Double-check the digits, or try the bill of lading instead.`
-              : `The owner prefix ${req.no.slice(0, 4)} is not a registered container owner code. Check for a typo.`}
-          </span>
-          <button style={{ flex: 'none', height: '27px', padding: '0 11px', borderRadius: '7px', border: '1px solid #D1A3AB', background: '#fff', color: '#DC2626', font: "600 11.5px 'Instrument Sans'", whiteSpace: 'nowrap' }}>
-            Try again
-          </button>
         </div>
       )}
     </div>
@@ -411,10 +379,6 @@ export function TrackPage(): React.ReactElement {
     { flex: 'none', height: '46px', padding: '0 22px', borderRadius: '9px', border: 0, background: '#4B686C', color: '#fff', font: "600 14px 'Instrument Sans'", whiteSpace: 'nowrap' },
     { background: '#3A5255' },
   );
-  const sampleBtn = useHoverStyle(
-    { marginTop: '22px', height: '36px', padding: '0 18px', borderRadius: '18px', border: '1px solid #99C3C3', background: '#F0F4F4', color: '#15803D', font: "600 12.5px 'Instrument Sans'", display: 'inline-flex', alignItems: 'center', gap: '8px', whiteSpace: 'nowrap' },
-    { background: '#E1EAEA' },
-  );
   const openHistoryBtn = useHoverStyle(
     { border: 0, background: 'transparent', padding: 0, font: "600 12px 'Instrument Sans'", color: '#4B686C', display: 'flex', alignItems: 'center', gap: '5px' },
     { color: '#3A5255' },
@@ -429,27 +393,35 @@ export function TrackPage(): React.ReactElement {
     <div>
       <div style={{ background: '#FFFFFF', borderBottom: '1px solid #C3D5D6', padding: '62px 24px 54px' }}>
         <div style={{ maxWidth: '860px', margin: '0 auto', textAlign: 'center' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px', marginBottom: '20px' }}>
-            <span style={{ width: '34px', height: '1px', background: '#C3D5D6' }} />
-            <span style={{ font: "500 10px 'IBM Plex Mono',monospace", letterSpacing: '.18em', color: '#64748B' }}>ON-DEMAND CONTAINER TRACKING</span>
-            <span style={{ width: '34px', height: '1px', background: '#C3D5D6' }} />
-          </div>
           <h1 style={{ margin: 0, font: "700 41px/1.06 'Instrument Sans'", letterSpacing: '-.04em' }}>
             Track any container.
             <br />
             One number is enough.
           </h1>
-          <p style={{ margin: '16px auto 0', maxWidth: '604px', fontSize: '15.5px', lineHeight: 1.55, color: '#64748B' }}>
-            {mode === 'container'
-              ? 'Paste a container, bill of lading or booking number. Nalsoft pulls milestones from the carrier, the terminal, vessel AIS and rail — and stitches them into one timeline.'
-              : 'Enter a bill of lading number and its carrier. Nalsoft lists every container shipped under it, so you can open any one for its live tracking and map.'}
-          </p>
-
           <div style={{ display: 'inline-flex', marginTop: '26px', padding: '3px', borderRadius: '10px', background: '#F5F7F7', border: '1px solid #C3D5D6' }}>
             {(
               [
-                { key: 'container', label: 'Container number' },
-                { key: 'bol', label: 'Bill of lading' },
+                {
+                  key: 'container',
+                  label: 'Container number',
+                  icon: (
+                    <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
+                      <rect x="2.5" y="5" width="15" height="10" rx="1.2" />
+                      <path d="M2.5 8.3h15M2.5 11.7h15" />
+                    </svg>
+                  ),
+                },
+                {
+                  key: 'bol',
+                  label: 'Bill of lading',
+                  icon: (
+                    <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M5.5 2.5h6l3 3v11.5a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1v-13.5a1 1 0 0 1 1-1z" />
+                      <path d="M11.5 2.5v3h3" />
+                      <path d="M7 11h6M7 14h4" />
+                    </svg>
+                  ),
+                },
               ] as const
             ).map((opt) => (
               <button
@@ -460,6 +432,7 @@ export function TrackPage(): React.ReactElement {
                   setBolError(null);
                 }}
                 style={{
+                  display: 'inline-flex', alignItems: 'center', gap: '7px',
                   height: '32px', padding: '0 16px', borderRadius: '7px', border: 0,
                   background: mode === opt.key ? '#fff' : 'transparent',
                   boxShadow: mode === opt.key ? '0 1px 2px rgba(13,20,26,.08)' : 'none',
@@ -467,12 +440,13 @@ export function TrackPage(): React.ReactElement {
                   font: "600 12.5px 'Instrument Sans'", whiteSpace: 'nowrap',
                 }}
               >
+                {opt.icon}
                 {opt.label}
               </button>
             ))}
           </div>
 
-          <div style={{ maxWidth: '660px', margin: '18px auto 0' }}>
+          <div style={{ maxWidth: '760px', margin: '18px auto 0' }}>
             {mode === 'container' && (
               <>
                 <div
@@ -494,8 +468,9 @@ export function TrackPage(): React.ReactElement {
                     }}
                     title="Pick the real carrier for an exact live lookup, instead of guessing from the number's prefix"
                     style={{
-                      flex: 'none', height: '32px', border: 0, borderRight: '1px solid #C3D5D6', outline: 0, background: 'transparent',
-                      font: "500 12.5px 'Instrument Sans'", color: selectedCarrier ? '#1E293B' : '#94A3B8', paddingRight: '10px', marginRight: '2px',
+                      flex: 'none', maxWidth: '150px', height: '32px', border: 0, borderRight: '1px solid #C3D5D6', outline: 0, background: 'transparent',
+                      font: "500 12.5px 'Instrument Sans'", color: selectedCarrier ? '#1E293B' : '#94A3B8', paddingRight: '10px', marginRight: '10px',
+                      textOverflow: 'ellipsis',
                     }}
                   >
                     <option value="">Auto-detect carrier</option>
@@ -515,7 +490,10 @@ export function TrackPage(): React.ReactElement {
                       if (e.key === 'Enter') submit();
                     }}
                     placeholder="e.g. MSCU7314020, MEDUSH1240977 or a booking number"
-                    style={{ flex: 1, minWidth: 0, height: '100%', border: 0, outline: 0, background: 'transparent', font: "500 15px 'IBM Plex Mono',monospace", letterSpacing: '.02em' }}
+                    style={{
+                      flex: '1 1 200px', minWidth: '160px', height: '100%', border: 0, outline: 0,
+                      background: 'transparent', font: "500 15px 'IBM Plex Mono',monospace", letterSpacing: '.02em',
+                    }}
                   />
                   {!!det.text && (
                     <span
@@ -525,11 +503,16 @@ export function TrackPage(): React.ReactElement {
                         font: "500 11px 'IBM Plex Mono',monospace", whiteSpace: 'nowrap', animation: 'tl-rise .16s ease-out',
                       }}
                     >
-                      <span style={{ width: '5px', height: '5px', borderRadius: '50%', background: det.ok ? '#587B7F' : '#C4851A' }} />
+                      <span style={{ width: '5px', height: '5px', borderRadius: '50%', background: det.ok ? '#587B7F' : '#C4851A', flex: 'none' }} />
                       {det.text}
                     </span>
                   )}
-                  <button onClick={submit} style={submitBtn.style} onMouseEnter={submitBtn.onMouseEnter} onMouseLeave={submitBtn.onMouseLeave}>
+                  <button
+                    onClick={submit}
+                    style={{ ...submitBtn.style, flex: 'none' }}
+                    onMouseEnter={submitBtn.onMouseEnter}
+                    onMouseLeave={submitBtn.onMouseLeave}
+                  >
                     {trackButtonLabel(track)}
                   </button>
                 </div>
@@ -555,49 +538,6 @@ export function TrackPage(): React.ReactElement {
                   </div>
                 )}
 
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '22px', marginTop: '18px', flexWrap: 'wrap' }}>
-                  <QuickAction
-                    label="Add tags or reference numbers"
-                    icon={
-                      <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round">
-                        <circle cx={10} cy={10} r={7} />
-                        <path d="M10 7v6M7 10h6" />
-                      </svg>
-                    }
-                  />
-                  <QuickAction
-                    label="Bulk upload a spreadsheet"
-                    icon={
-                      <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M5 3.5h6l4 4v9H5z" />
-                        <path d="M10 13V8.5M8 10.5 10 8.5l2 2" />
-                      </svg>
-                    }
-                  />
-                  <QuickAction
-                    label="Connect a carrier API"
-                    icon={
-                      <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round">
-                        <path d="M7.5 12.5a3 3 0 0 0 4.2 0l2.4-2.4a3 3 0 0 0-4.2-4.2M12.5 7.5a3 3 0 0 0-4.2 0L5.9 9.9a3 3 0 0 0 4.2 4.2" />
-                      </svg>
-                    }
-                  />
-                </div>
-
-                <button
-                  onClick={() => {
-                    setTrack(SAMPLE_NUMBER);
-                    clearTrackError();
-                  }}
-                  style={sampleBtn.style}
-                  onMouseEnter={sampleBtn.onMouseEnter}
-                  onMouseLeave={sampleBtn.onMouseLeave}
-                >
-                  <svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinejoin="round">
-                    <path d="M7.5 5.5l7 4.5-7 4.5z" />
-                  </svg>
-                  Try a sample shipment
-                </button>
               </>
             )}
 

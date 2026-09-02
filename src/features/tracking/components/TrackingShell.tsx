@@ -8,9 +8,8 @@
 // own stat tiles and "Open tracking history" link still reach History;
 // nothing in this trimmed header links to Exceptions anymore).
 import { useEffect, useRef, useState } from 'react';
-import { Outlet, useLocation } from 'react-router';
+import { Outlet } from 'react-router';
 import '../styles/tideline.css';
-import { AppRoutes } from '@/shared/navigation/routes';
 import { useHoverStyle } from '@/shared/ui/useHoverStyle';
 import { useTrackingStore, useTrackingToast } from '../store/tracking-store';
 
@@ -20,16 +19,6 @@ import { useTrackingStore, useTrackingToast } from '../store/tracking-store';
 // initials that were already used elsewhere in this app before removal.
 const CURRENT_USER_NAME = 'Rohan Kapoor';
 const CURRENT_USER_INITIALS = 'RK';
-
-function crumbFor(pathname: string): string {
-  if (pathname === AppRoutes.root) return 'Track';
-  if (pathname === AppRoutes.history) return 'Tracking history';
-  if (pathname.startsWith('/tracking/')) return 'Container detail';
-  if (pathname === AppRoutes.exceptions) return 'Exceptions';
-  if (pathname === AppRoutes.map) return 'Live map';
-  if (pathname === AppRoutes.share) return 'Shared link';
-  return '';
-}
 
 function ProfileMenu(): React.ReactElement {
   const [open, setOpen] = useState(false);
@@ -106,7 +95,6 @@ function ProfileMenu(): React.ReactElement {
 }
 
 export function TrackingShell(): React.ReactElement {
-  const location = useLocation();
   const toast = useTrackingToast();
 
   return (
@@ -123,31 +111,18 @@ export function TrackingShell(): React.ReactElement {
           position: 'sticky', top: 0, zIndex: 30,
         }}
       >
-        <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', flex: 'none' }}>
-          <div
-            style={{
-              fontSize: 32,
-              color: 'rgba(196, 21, 18, 1)',
-              letterSpacing: '0.06em',
-              fontFamily: '"Ethnocentric Rg", system-ui, sans-serif',
-              lineHeight: 1.1,
-              textShadow: '0 4px 16px rgba(196, 21, 18, 0.15)',
-            }}
-          >
-            NALSOFT
-          </div>
-          <div
-            style={{
-              color: '#A8A29E',
-              fontFamily: 'Inter, sans-serif',
-              fontWeight: 800,
-              fontSize: 14,
-              letterSpacing: '0.2em',
-              marginTop: 4,
-            }}
-          >
-            {crumbFor(location.pathname)}
-          </div>
+        <div
+          style={{
+            fontSize: 32,
+            color: 'rgba(196, 21, 18, 1)',
+            letterSpacing: '0.06em',
+            fontFamily: '"Ethnocentric Rg", system-ui, sans-serif',
+            lineHeight: 1,
+            textShadow: '0 4px 16px rgba(196, 21, 18, 0.15)',
+            flex: 'none',
+          }}
+        >
+          NALSOFT
         </div>
 
         <div style={{ flex: 1 }} />
