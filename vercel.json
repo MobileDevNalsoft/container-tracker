@@ -1,6 +1,6 @@
 {
   "rewrites": [
     { "source": "/jsoncargo-api/:path*", "destination": "/api/jsoncargo-api/:path*" },
-    { "source": "/(.*)", "destination": "/index.html" }
+    { "source": "/((?!api/|jsoncargo-api/).*)", "destination": "/index.html" }
   ]
 }
