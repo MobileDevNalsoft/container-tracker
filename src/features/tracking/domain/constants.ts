@@ -49,11 +49,37 @@ export const MODE_ICON: Record<TransportMode, string> = {
   truck: 'M2.5 6h8.5v7H2.5zM11 8.5h3.5L17 11.5V13h-6zM5.5 15.5a1.4 1.4 0 1 0 0-.01M13.5 15.5a1.4 1.4 0 1 0 0-.01',
 };
 
+// ISO 6346/BIC owner-code prefixes for guessing a carrier from a bare
+// container number, cross-checked against a standard "Major Carrier Codes &
+// Container Prefixes" industry reference table (common container prefixes
+// only — the reference's separate SCAC/booking-code column, e.g. ONEY,
+// CMDU, EGLV, is a DIFFERENT code space that never appears as a container
+// number's owner prefix, so none of that column belongs here). That pass
+// caught two wrong guesses from an earlier, unverified expansion — HMM's
+// real prefix is HDMU, not HMMU; CMA CGM's is APLU, not APHU — and added
+// MRSK, GESU, CHCU, CHLU, MOLU. FCIU, MSMU, CSNU, BMOU, HLBU, TCLU, EISU
+// and OOCU predate that reference check and aren't in it either way; kept
+// since nothing contradicts them, not because they're confirmed. PIL isn't
+// in the reference table at all — PCIU is this app's own guess, still
+// unverified. Ordered to match JSONCARGO_SHIPPING_LINES (jsoncargo.types.ts)
+// so every carrier JSONCargo can actually query has at least one prefix
+// here. OOCL and Hamburg Süd close out the table: sample-dataset-only
+// carriers with no live-tracking path (see the comment on
+// CARRIER_NAME_TO_SHIPPING_LINE in jsoncargo.types.ts).
 export const OWNER: Record<string, string> = {
-  MSCU: 'MSC', MEDU: 'MSC', MSMU: 'MSC', MAEU: 'Maersk', MRKU: 'Maersk', FCIU: 'Maersk',
-  SUDU: 'Hamburg Süd', HLXU: 'Hapag-Lloyd', HLBU: 'Hapag-Lloyd', TGHU: 'ONE', TCLU: 'ONE',
-  NYKU: 'ONE', CMAU: 'CMA CGM', BMOU: 'CMA CGM', EGHU: 'Evergreen', EISU: 'Evergreen',
-  OOLU: 'OOCL', OOCU: 'OOCL', CSNU: 'COSCO', CBHU: 'COSCO',
+  MAEU: 'Maersk', MRKU: 'Maersk', MSKU: 'Maersk', MRSK: 'Maersk', FCIU: 'Maersk',
+  HLXU: 'Hapag-Lloyd', HLCU: 'Hapag-Lloyd', HLBU: 'Hapag-Lloyd',
+  HDMU: 'HMM',
+  ONEU: 'ONE', TGHU: 'ONE', NYKU: 'ONE', MOLU: 'ONE', TCLU: 'ONE',
+  EGHU: 'Evergreen', EMCU: 'Evergreen', EISU: 'Evergreen',
+  MSCU: 'MSC', MEDU: 'MSC', GESU: 'MSC', MSMU: 'MSC',
+  CMAU: 'CMA CGM', APLU: 'CMA CGM', CHCU: 'CMA CGM', BMOU: 'CMA CGM',
+  COSU: 'COSCO', CBHU: 'COSCO', CHLU: 'COSCO', CSNU: 'COSCO',
+  ZIMU: 'ZIM',
+  YMLU: 'Yang Ming',
+  PCIU: 'PIL',
+  SUDU: 'Hamburg Süd',
+  OOLU: 'OOCL', OOCU: 'OOCL',
 };
 
 export const CARRIERS: Record<string, { name: string; bg: string; fg: string }> = {

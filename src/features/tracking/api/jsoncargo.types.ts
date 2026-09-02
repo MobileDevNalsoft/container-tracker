@@ -57,10 +57,14 @@ const CARRIER_NAME_TO_SHIPPING_LINE: Record<string, JsonCargoShippingLine> = {
   MSC: 'MSC',
   Maersk: 'MAERSK',
   'Hapag-Lloyd': 'HAPAG_LLOYD',
+  HMM: 'HMM',
   ONE: 'ONE',
   'CMA CGM': 'CMA_CGM',
   Evergreen: 'EVERGREEN',
   COSCO: 'COSCO',
+  ZIM: 'ZIM',
+  'Yang Ming': 'YANG_MING',
+  PIL: 'PIL',
   // OOCL and Hamburg Süd are deliberately absent — JSONCargo does not
   // support them (verified against the documented shipping_line list).
 };
