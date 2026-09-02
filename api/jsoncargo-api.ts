@@ -7,6 +7,15 @@
 // read the key from process.env (a real Vercel env var, never shipped to the
 // client) and stamp it onto the outgoing request to api.jsoncargo.com.
 //
+// NOT a `[...path].ts` dynamic catch-all — confirmed empirically against this
+// exact project that a 2+ segment request to a bracket catch-all route 404s
+// at Vercel's platform level even though the function is deployed and a
+// single-segment request to the same route works fine. Rather than depend on
+// undocumented catch-all segment-depth behavior, this is ONE fixed,
+// non-dynamic route (no brackets, so no segment-depth question exists at
+// all), and the real upstream path/query travels in via a query param —
+// see vercel.json's rewrite, which packs it into `jsoncargoPath`.
+//
 // Deliberately plain Node types, not @vercel/node's VercelRequest/Response —
 // this repo has no dependency on that package, and Vercel's Node.js runtime
 // passes a request/response compatible with node:http's own types, so
@@ -14,15 +23,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 const JSONCARGO_ORIGIN = 'https://api.jsoncargo.com';
-// Matches this function's own route — vercel.json rewrites the browser's
-// `/jsoncargo-api/...` to `/api/jsoncargo-api/...`, which is what actually
-// invokes this file. Stripped via plain string slicing, not the catch-all's
-// parsed `path` segments: Vercel's `[...path]` array drops an incoming
-// request's trailing slash, and the container endpoint 301s on a missing
-// trailing slash in a way that silently loses the query string (see the
-// same note in jsoncargo.api.ts) — reading `req.url` directly is the only
-// way to forward the exact path the browser asked for, slash included.
-const FUNCTION_PREFIX = '/api/jsoncargo-api';
 
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (req.method !== 'GET') {
@@ -38,11 +38,20 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
 
-  const incomingUrl = req.url ?? '';
-  const upstreamPath = incomingUrl.startsWith(FUNCTION_PREFIX) ? incomingUrl.slice(FUNCTION_PREFIX.length) : incomingUrl;
+  // `jsoncargoPath` carries the real upstream path (e.g.
+  // "api/v1/containers/MSKU5825057/", trailing slash included — the
+  // container endpoint 301s and silently drops the query string without it,
+  // see jsoncargo.api.ts's "Trailing slash is REQUIRED" note). Every other
+  // incoming query param (shipping_line, lat, lon, ...) is a real JSONCargo
+  // param and gets forwarded as-is; only `jsoncargoPath` itself is stripped
+  // before forwarding, since JSONCargo has no idea what that param means.
+  const incoming = new URL(req.url ?? '', 'http://placeholder');
+  const jsoncargoPath = incoming.searchParams.get('jsoncargoPath') ?? '';
+  incoming.searchParams.delete('jsoncargoPath');
+  const upstreamUrl = `${JSONCARGO_ORIGIN}/${jsoncargoPath}${incoming.search}`;
 
   try {
-    const upstream = await fetch(`${JSONCARGO_ORIGIN}${upstreamPath}`, {
+    const upstream = await fetch(upstreamUrl, {
       method: 'GET',
       headers: { 'x-api-key': apiKey, accept: 'application/json' },
     });
