@@ -1,6 +1,6 @@
 // The "Track a container" landing screen — ported from the `isAdd` block in
 // Tideline.dc.html, including its `submitTrack`/detection logic.
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router';
 import { AppRoutes } from '@/shared/navigation/routes';
 import { ApiError } from '@/shared/api/api-error';
@@ -42,9 +42,18 @@ function trackButtonLabel(track: string): string {
   return tokens.length > 1 ? `Track ${tokens.length} containers` : 'Track shipment';
 }
 
+// Caps how many 'live' JSONCargo lookups fetch at once from this page's
+// history list. Without it, every 'live'-state request fires its GET the
+// instant the page mounts — up to 8 at once (the `.slice(0, 8)` below) —
+// which queues behind the browser's per-origin connection limit and, if
+// JSONCargo is having a slow moment, turns one bad response into a
+// multi-minute page-wide hang instead of a few queued lookups.
+const LIVE_LOOKUP_CONCURRENCY = 3;
+
 interface RequestCardModel {
   req: TrackingRequest;
   container: ContainerRecord | null;
+  liveFetchEnabled: boolean;
 }
 
 function RequestCard({ model, rawInput }: { model: RequestCardModel; rawInput: string }): React.ReactElement {
@@ -178,7 +187,15 @@ function RequestCard({ model, rawInput }: { model: RequestCardModel; rawInput: s
  * and interchanged between carriers constantly. JSONCargo also doesn't 404
  * on a wrong carrier, it returns 200 with an empty record, so the only way
  * to recover is to let the user correct the carrier directly. */
-function LiveRequestCard({ req }: { req: TrackingRequest }): React.ReactElement {
+function LiveRequestCard({
+  req,
+  fetchEnabled,
+  onSettled,
+}: {
+  req: TrackingRequest;
+  fetchEnabled: boolean;
+  onSettled: (id: string) => void;
+}): React.ReactElement {
   const navigate = useNavigate();
   // `req.shippingLine` is set only when the user picked a carrier before
   // searching (TrackPage's carrier selector) — that beats the owner-prefix
@@ -187,8 +204,14 @@ function LiveRequestCard({ req }: { req: TrackingRequest }): React.ReactElement 
   const pickedLine = (req.shippingLine as JsonCargoShippingLine | undefined) ?? null;
   const guessedLine = pickedLine ?? shippingLineForCarrierName(req.carrier ?? '');
   const [shippingLine, setShippingLine] = useState<JsonCargoShippingLine | null>(guessedLine);
-  const { data, isPending, isError, error } = useLiveContainer(req.no, shippingLine, true);
+  const { data, isPending, isError, isSuccess, error } = useLiveContainer(req.no, shippingLine, fetchEnabled);
   const isEmpty = !!data && isEmptyLiveSnapshot(data);
+
+  // Frees this card's concurrency slot for the next queued card the moment
+  // this one has an answer (success or error) — see `LIVE_LOOKUP_CONCURRENCY`.
+  useEffect(() => {
+    if (isSuccess || isError) onSettled(req.id);
+  }, [isSuccess, isError, onSettled, req.id]);
 
   const alreadyNavigated = useTrackingStore((s) => !!s.liveNavigatedIds[req.id]);
   const markLiveNavigated = useTrackingStore((s) => s.markLiveNavigated);
@@ -236,7 +259,7 @@ function LiveRequestCard({ req }: { req: TrackingRequest }): React.ReactElement 
 
       {isPending && (
         <div style={{ marginTop: '12px', fontSize: '12.5px', color: '#64748B' }}>
-          Querying {shippingLine ? shippingLineLabel(shippingLine) : 'the carrier'} live…
+          {fetchEnabled ? `Querying ${shippingLine ? shippingLineLabel(shippingLine) : 'the carrier'} live…` : 'Waiting for other lookups to finish…'}
         </div>
       )}
 
@@ -330,6 +353,15 @@ export function TrackPage(): React.ReactElement {
   const submitTrack = useTrackingStore((s) => s.submitTrack);
   const clearTrackError = useTrackingStore((s) => s.clearTrackError);
 
+  // Which 'live' lookups already have an answer (success or error) — drives
+  // the LIVE_LOOKUP_CONCURRENCY gate below. Local to this page: it's a
+  // rendering throttle for this mount's request burst, not state worth
+  // persisting across navigations.
+  const [settledLiveIds, setSettledLiveIds] = useState<ReadonlySet<string>>(() => new Set());
+  const markLiveSettled = useCallback((id: string) => {
+    setSettledLiveIds((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
+  }, []);
+
   // A container number resolves through the existing sample/live pipeline
   // below unchanged. A bill of lading is a different shape of question
   // entirely — "which containers does this cover?", possibly more than
@@ -384,10 +416,21 @@ export function TrackPage(): React.ReactElement {
     { color: '#3A5255' },
   );
 
-  const models: RequestCardModel[] = reqs.slice(0, 8).map((req) => ({
-    req,
-    container: req.cid ? CONTAINERS.find((c) => c.id === req.cid) || null : null,
-  }));
+  // Sequential, not a plain .map: a live card only gets a slot once earlier
+  // live cards in the list have either settled or already used up the cap.
+  let activeLiveSlots = 0;
+  const models: RequestCardModel[] = reqs.slice(0, 8).map((req) => {
+    let liveFetchEnabled = true;
+    if (req.state === 'live' && !settledLiveIds.has(req.id)) {
+      liveFetchEnabled = activeLiveSlots < LIVE_LOOKUP_CONCURRENCY;
+      if (liveFetchEnabled) activeLiveSlots++;
+    }
+    return {
+      req,
+      container: req.cid ? CONTAINERS.find((c) => c.id === req.cid) || null : null,
+      liveFetchEnabled,
+    };
+  });
 
   return (
     <div>
@@ -629,7 +672,7 @@ export function TrackPage(): React.ReactElement {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '11px' }}>
             {models.map((model) =>
               model.req.state === 'live' ? (
-                <LiveRequestCard key={model.req.id} req={model.req} />
+                <LiveRequestCard key={model.req.id} req={model.req} fetchEnabled={model.liveFetchEnabled} onSettled={markLiveSettled} />
               ) : (
                 <RequestCard key={model.req.id} model={model} rawInput={rawInput} />
               ),

@@ -11,6 +11,7 @@
 // SKILL.md's "never send a credential to the browser" rule (react-bootstrap).
 import axios from 'axios';
 import type { AxiosInstance } from 'axios';
+import { installLoggingInterceptor } from '@/shared/api/logging-interceptor';
 import { installRetryInterceptor } from '@/shared/api/retry-interceptor';
 
 export const JSONCARGO_BASE_PATH = '/jsoncargo-api/api/v1';
@@ -25,3 +26,7 @@ export const jsonCargoClient: AxiosInstance = axios.create({
 // endpoint this integration calls is a GET, so the default (GET/HEAD/OPTIONS
 // only) is exactly right with no extra configuration.
 installRetryInterceptor(jsonCargoClient);
+
+// Console-traces every request/response against this third-party integration
+// — installed after retry, same reasoning as the app's own http-client.ts.
+installLoggingInterceptor(jsonCargoClient, 'jsoncargo');

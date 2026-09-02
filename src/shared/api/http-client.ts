@@ -8,7 +8,12 @@
 // resolved by a token refresh before the retry interceptor ever sees it — and
 // because 401 is not in retry's status table, the two never contend for the
 // same failure. Swapping these two lines produces a client that retries an
-// expired-token request three times before refreshing it once.
+// expired-token request three times before refreshing it once. Logging is
+// installed LAST so its response handler sees the final settled
+// response/error (after auth's refresh-and-retry and retry's backoff-and-
+// retry have had their chance) — each real retry attempt still gets its own
+// request/response log line, since a retried call re-enters this same chain
+// as a brand-new request.
 //
 // baseURL is a RELATIVE path by default ('/api'), which is what makes the
 // nginx credential-proxy work: the browser talks only to its own origin, and
@@ -18,6 +23,7 @@ import type { AxiosInstance } from 'axios';
 import { env } from '@/shared/config/env';
 import { installAuthInterceptor } from './auth-interceptor';
 import type { AuthTokenPort } from './auth-interceptor';
+import { installLoggingInterceptor } from './logging-interceptor';
 import { installRetryInterceptor } from './retry-interceptor';
 
 /**
@@ -64,6 +70,10 @@ export function createHttpClient(): AxiosInstance {
 
   // 2. Retry: transport failures and a narrow status table, idempotent only.
   installRetryInterceptor(client, { maxAttempts: 3, baseDelayMs: 300 });
+
+  // 3. Logging: console-traces every real request/response. Last so it sees
+  // the outcome auth/retry actually settled on, not an intermediate one.
+  installLoggingInterceptor(client, 'app-api');
 
   return client;
 }

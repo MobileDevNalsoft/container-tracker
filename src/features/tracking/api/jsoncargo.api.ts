@@ -36,12 +36,17 @@ interface JsonCargoErrorEnvelope {
  * specific text (e.g. the bill-of-lading 404) — else falls back to `.title`;
  * `.details` can also arrive as a validation-errors object (confirmed on a
  * Vessel Finder 400), which isn't a displayable string and is skipped. */
+function extractJsonCargoErrorMessage(data: unknown): string | null {
+  if (typeof data !== 'object' || data === null) return null;
+  const envelope = data as JsonCargoErrorEnvelope;
+  const details = envelope.error?.details;
+  return (typeof details === 'string' && details) || envelope.error?.title || null;
+}
+
 function asJsonCargoApiError(error: unknown): ApiError {
   const mapped = asApiError(error);
-  if (isAxiosError(error) && typeof error.response?.data === 'object' && error.response.data !== null) {
-    const envelope = error.response.data as JsonCargoErrorEnvelope;
-    const details = envelope.error?.details;
-    const message = (typeof details === 'string' && details) || envelope.error?.title || null;
+  if (isAxiosError(error)) {
+    const message = extractJsonCargoErrorMessage(error.response?.data);
     if (message) return new ApiError({ ...mapped.detail, message });
   }
   return mapped;
@@ -54,6 +59,25 @@ function asJsonCargoApiError(error: unknown): ApiError {
 // "not JSON."
 interface JsonCargoEnvelope<T> {
   data: T;
+}
+
+/** Every confirmed-live JSONCargo failure is non-2xx with an `{"error":...}`
+ * body (see `asJsonCargoApiError`) — but axios never validates a 200 body
+ * against the declared generic, so nothing actually guarantees a 200 always
+ * carries `{"data": ...}`. Without this guard, an unfamiliar 200 (empty body,
+ * a differently-shaped payload, an `{"error":...}` body that for some reason
+ * arrives with status 200) would leave `response.data.data` as `undefined`
+ * and crash inside the transformers with a raw `TypeError` — which then leaks
+ * that internal message straight into the UI instead of a normal `ApiError`,
+ * since `toAppError` forwards any `Error.message` verbatim as a last resort. */
+function unwrapJsonCargoEnvelope<T>(body: unknown): T {
+  if (body && typeof body === 'object' && (body as { data?: unknown }).data != null) {
+    return (body as { data: T }).data;
+  }
+  throw new ApiError({
+    kind: 'unknown',
+    message: extractJsonCargoErrorMessage(body) ?? 'JSONCargo returned an unexpected response.',
+  });
 }
 
 /** Fetches current status/ETA/vessel for one container number from
@@ -74,7 +98,7 @@ export async function getLiveContainer(
       `/containers/${encodeURIComponent(trackingNumber)}/`,
       { params: { shipping_line: shippingLine }, signal: options.signal },
     );
-    return toLiveSnapshot(trackingNumber, response.data.data);
+    return toLiveSnapshot(trackingNumber, unwrapJsonCargoEnvelope<JsonCargoContainerDto>(response.data));
   } catch (error) {
     throw asJsonCargoApiError(error);
   }
@@ -111,7 +135,7 @@ export async function getVesselPositionByName(
       params: { name: vesselName },
       signal: options.signal,
     });
-    const matches = finderResponse.data.data;
+    const matches = unwrapJsonCargoEnvelope<JsonCargoVesselFinderDto[]>(finderResponse.data);
     const match = matches[0];
     const identifier = match?.imo || match?.mmsi || match?.uuid;
     if (!match || !identifier) return null;
@@ -121,7 +145,7 @@ export async function getVesselPositionByName(
       params: identifierParam,
       signal: options.signal,
     });
-    const position = toVesselPosition(basicResponse.data.data);
+    const position = toVesselPosition(unwrapJsonCargoEnvelope<JsonCargoVesselBasicDto>(basicResponse.data));
     if (!position) return null;
     return { position, matchCount: matches.length };
   } catch (error) {
@@ -146,7 +170,9 @@ export async function findNearbyPorts(
       params: { lat, lon, radius: PORT_FINDER_MAX_RADIUS_KM },
       signal: options.signal,
     });
-    return response.data.data.map(toNearbyPort).filter((p): p is NearbyPort => !!p);
+    return unwrapJsonCargoEnvelope<JsonCargoPortDto[]>(response.data)
+      .map(toNearbyPort)
+      .filter((p): p is NearbyPort => !!p);
   } catch (error) {
     throw asJsonCargoApiError(error);
   }
@@ -173,7 +199,7 @@ export async function resolvePortByName(
       params: { name: cleanPortSearchName(rawName) },
       signal: options.signal,
     });
-    const match = response.data.data[0];
+    const match = unwrapJsonCargoEnvelope<JsonCargoPortDto[]>(response.data)[0];
     return match ? toNearbyPort(match) : null;
   } catch (error) {
     throw asJsonCargoApiError(error);
@@ -197,7 +223,7 @@ export async function getContainersByBillOfLading(
       `/containers/bol/${encodeURIComponent(billOfLading)}/`,
       { params: { shipping_line: shippingLine }, signal: options.signal },
     );
-    return toBillOfLadingContainers(billOfLading, response.data.data);
+    return toBillOfLadingContainers(billOfLading, unwrapJsonCargoEnvelope<JsonCargoBolDto>(response.data));
   } catch (error) {
     throw asJsonCargoApiError(error);
   }
