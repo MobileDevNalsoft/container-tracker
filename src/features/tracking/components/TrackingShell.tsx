@@ -6,10 +6,13 @@
 // History/Exceptions/Live Map/Shared View and the detail pages are
 // untouched — they're just no longer reachable from this header (Track's
 // own stat tiles and "Open tracking history" link still reach History;
-// nothing in this trimmed header links to Exceptions anymore).
+// nothing in this trimmed header links to Exceptions anymore). A single
+// Shipments button was later added back, on request, as the way into the
+// Shipments register from any screen.
 import { useEffect, useRef, useState } from 'react';
-import { Outlet } from 'react-router';
+import { Outlet, useLocation, useNavigate } from 'react-router';
 import '../styles/tideline.css';
+import { AppRoutes } from '@/shared/navigation/routes';
 import { useHoverStyle } from '@/shared/ui/useHoverStyle';
 import { useTrackingStore, useTrackingToast } from '../store/tracking-store';
 
@@ -19,6 +22,36 @@ import { useTrackingStore, useTrackingToast } from '../store/tracking-store';
 // initials that were already used elsewhere in this app before removal.
 const CURRENT_USER_NAME = 'Rohan Kapoor';
 const CURRENT_USER_INITIALS = 'RK';
+
+function ShipmentsButton(): React.ReactElement {
+  const navigate = useNavigate();
+  const active = useLocation().pathname === AppRoutes.shipments;
+  const btn = useHoverStyle(
+    {
+      display: 'flex', alignItems: 'center', gap: '8px', height: '38px', padding: '0 15px', borderRadius: '9px',
+      border: '1px solid #C3D5D6', background: '#fff', color: '#1E293B', font: "600 13px 'Instrument Sans'", whiteSpace: 'nowrap', flex: 'none',
+    },
+    { background: '#F0F4F4', borderColor: '#99C3C3' },
+  );
+
+  return (
+    <button
+      aria-current={active ? 'page' : undefined}
+      onClick={() => {
+        navigate(AppRoutes.shipments);
+      }}
+      style={active ? { ...btn.style, background: '#E1EAEA', borderColor: '#99C3C3' } : btn.style}
+      onMouseEnter={btn.onMouseEnter}
+      onMouseLeave={btn.onMouseLeave}
+    >
+      <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="#4B686C" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
+        <rect x={2.5} y={3.5} width={15} height={13} rx={1.5} />
+        <path d="M2.5 7.5h15M2.5 12h15M7.5 7.5v9" />
+      </svg>
+      Shipments
+    </button>
+  );
+}
 
 function ProfileMenu(): React.ReactElement {
   const [open, setOpen] = useState(false);
@@ -126,6 +159,7 @@ export function TrackingShell(): React.ReactElement {
         </div>
 
         <div style={{ flex: 1 }} />
+        <ShipmentsButton />
         <ProfileMenu />
       </header>
 

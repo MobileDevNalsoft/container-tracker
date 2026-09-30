@@ -7,8 +7,8 @@
 // 17-milestone lifecycle, which has no equivalent here — this page shows
 // only what the live API actually returned.
 import { useMemo, useState } from 'react';
-import { Navigate, useNavigate, useParams } from 'react-router';
-import { AppRoutes } from '@/shared/navigation/routes';
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router';
+import { AppRoutes, backLinkFrom } from '@/shared/navigation/routes';
 import { ApiError } from '@/shared/api/api-error';
 import { useHoverStyle } from '@/shared/ui/useHoverStyle';
 import { useLiveContainer, useNearbyPorts, usePortByName, useVesselPositionByName } from '../api/jsoncargo.queries';
@@ -70,6 +70,10 @@ const FIELD_VALUE_STYLE = { fontSize: '13px', color: '#1E293B' } as const;
 export function LiveDetailPage(): React.ReactElement {
   const routeParams = useParams<{ shippingLine: string; no: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
+  // Set when a screen like Shipments opened this one and wants back to
+  // return there; without it, back goes to Track as it always has.
+  const backLink = backLinkFrom(location.state);
 
   const no = routeParams.no ? decodeURIComponent(routeParams.no) : '';
   const routeLine = isShippingLine(routeParams.shippingLine) ? routeParams.shippingLine : null;
@@ -121,7 +125,7 @@ export function LiveDetailPage(): React.ReactElement {
     <div style={{ padding: '20px 24px 70px', maxWidth: '1480px' }}>
       <button
         onClick={() => {
-          navigate(AppRoutes.root);
+          navigate(backLink?.backTo ?? AppRoutes.root);
         }}
         style={backBtn.style}
         onMouseEnter={backBtn.onMouseEnter}
@@ -130,7 +134,7 @@ export function LiveDetailPage(): React.ReactElement {
         <svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
           <path d="M12 5l-5 5 5 5" />
         </svg>
-        Track a container
+        {backLink?.backLabel ?? 'Track a container'}
       </button>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: '14px', marginBottom: '18px', flexWrap: 'wrap' }}>
@@ -141,7 +145,7 @@ export function LiveDetailPage(): React.ReactElement {
           onChange={(e) => {
             const next = e.target.value as JsonCargoShippingLine;
             setShippingLine(next);
-            navigate(AppRoutes.liveDetail(next, no), { replace: true });
+            navigate(AppRoutes.liveDetail(next, no), { replace: true, state: location.state });
           }}
           style={{ height: '28px', borderRadius: '6px', border: '1px solid #C3D5D6', background: '#F0F4F4', font: "500 12px 'Instrument Sans'", color: '#1E293B', padding: '0 8px' }}
         >

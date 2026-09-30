@@ -105,6 +105,27 @@ describe('tracking screens', () => {
     expect(screen.getByText('Rohan Kapoor')).toBeInTheDocument();
   });
 
+  it('opens the Shipments register from the header, and marks it as the current page there', async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <Routes>
+          <Route element={<TrackingShell />}>
+            <Route index element={<div>outlet content</div>} />
+            <Route path="/shipments" element={<div>shipments register</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const shipmentsBtn = screen.getByRole('button', { name: 'Shipments' });
+    expect(shipmentsBtn).not.toHaveAttribute('aria-current');
+    await user.click(shipmentsBtn);
+
+    expect(await screen.findByText('shipments register')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Shipments' })).toHaveAttribute('aria-current', 'page');
+  });
+
   it('opens the profile menu and logs out on click, closing the menu and flashing a toast', async () => {
     const user = userEvent.setup();
     render(

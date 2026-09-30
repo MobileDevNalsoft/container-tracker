@@ -25,8 +25,23 @@ export const AppRoutes = {
   exceptions: '/exceptions',
   map: '/map',
   share: '/share',
+  shipments: '/shipments',
   notFound: '*',
 } as const;
+
+/** Router `state` a screen can be opened with so its back button returns to
+ * whichever screen opened it, instead of that screen's fixed default — e.g.
+ * the live detail page returning to Shipments rather than to Track. */
+export interface BackLinkState {
+  backTo: string;
+  backLabel: string;
+}
+
+export function backLinkFrom(state: unknown): BackLinkState | null {
+  if (!state || typeof state !== 'object') return null;
+  const { backTo, backLabel } = state as Partial<BackLinkState>;
+  return typeof backTo === 'string' && typeof backLabel === 'string' ? { backTo, backLabel } : null;
+}
 
 /** Where an unauthenticated user is sent, and where they return to. */
 export const REDIRECT_PARAM = 'redirectTo';

@@ -91,6 +91,14 @@ const routes: RouteObject[] = [
             },
           },
           {
+            path: AppRoutes.shipments,
+            hydrateFallbackElement: <LoadingState />,
+            lazy: async () => {
+              const { ShipmentsPage } = await import('@/features/tracking/components/ShipmentsPage');
+              return { Component: ShipmentsPage };
+            },
+          },
+          {
             path: '/live/:shippingLine/:no',
             hydrateFallbackElement: <LoadingState />,
             lazy: async () => {

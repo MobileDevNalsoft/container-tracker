@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { MemoryRouter, Route, Routes } from 'react-router';
+import type { InitialEntry } from 'react-router';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { LiveDetailPage } from './LiveDetailPage';
 
@@ -17,14 +18,16 @@ import { LiveDetailPage } from './LiveDetailPage';
 // Giving it a trivial 200 lets the fetch resolve normally instead.
 const server = setupServer(http.get('http://localhost:3000/voyage-map.html', () => HttpResponse.text('<html></html>')));
 
-function renderAt(path: string): void {
+function renderAt(entry: InitialEntry): void {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={[path]}>
+      <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path="/live/:shippingLine/:no" element={<LiveDetailPage />} />
           <Route path="/bol/:shippingLine/:bl" element={<div>bill of lading list screen</div>} />
+          <Route path="/shipments" element={<div>shipments screen</div>} />
+          <Route path="/" element={<div>track screen</div>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -114,5 +117,36 @@ describe('LiveDetailPage', () => {
     await user.click(bolLink);
 
     expect(await screen.findByText('bill of lading list screen')).toBeInTheDocument();
+  });
+
+  it('goes back to Track by default', async () => {
+    server.use(
+      http.get('http://localhost:3000/jsoncargo-api/api/v1/containers/:no/', () =>
+        HttpResponse.json({ data: { container_status: 'On water' } }),
+      ),
+    );
+
+    const user = userEvent.setup();
+    renderAt('/live/MSC/MSCU7314020');
+
+    await user.click(screen.getByRole('button', { name: 'Track a container' }));
+
+    expect(await screen.findByText('track screen')).toBeInTheDocument();
+  });
+
+  it('goes back to the screen that opened it when handed a back link, and keeps it across a carrier change', async () => {
+    server.use(
+      http.get('http://localhost:3000/jsoncargo-api/api/v1/containers/:no/', () =>
+        HttpResponse.json({ data: { container_status: 'On water' } }),
+      ),
+    );
+
+    const user = userEvent.setup();
+    renderAt({ pathname: '/live/MSC/MSCU7314020', state: { backTo: '/shipments', backLabel: 'Shipments' } });
+
+    await user.selectOptions(await screen.findByRole('combobox'), 'MAERSK');
+    await user.click(screen.getByRole('button', { name: 'Shipments' }));
+
+    expect(await screen.findByText('shipments screen')).toBeInTheDocument();
   });
 });
