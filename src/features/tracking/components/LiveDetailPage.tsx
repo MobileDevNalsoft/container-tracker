@@ -95,11 +95,30 @@ export function LiveDetailPage(): React.ReactElement {
   // coordinates for the route line and port markers. `shippedFrom`/`shippedTo`
   // are preferred over `loadingPort`/`dischargingPort` when both exist — the
   // former is the actual origin/destination city, the latter can be an
-  // intermediate transshipment port.
+  // intermediate transshipment port. But `shippedFrom`/`shippedTo` can also
+  // name an inland ICD (e.g. "PALWAL, HR" — nowhere near the coast) that Port
+  // Finder has no record of, while `loadingPort`/`dischargingPort` is a real
+  // sea port; when the preferred name resolves to zero matches, fall back to
+  // the port name instead of silently dropping the origin/destination from
+  // the map.
   const originName = data ? data.shippedFrom || data.loadingPort : null;
   const destName = data ? data.shippedTo || data.dischargingPort : null;
-  const originQuery = usePortByName(originName, !!originName && !isEmpty);
-  const destQuery = usePortByName(destName, !!destName && !isEmpty);
+  const originFallbackName = data?.loadingPort && data.loadingPort !== originName ? data.loadingPort : null;
+  const destFallbackName = data?.dischargingPort && data.dischargingPort !== destName ? data.dischargingPort : null;
+
+  const originPrimaryQuery = usePortByName(originName, !!originName && !isEmpty);
+  const originFallbackQuery = usePortByName(
+    originFallbackName,
+    !!originFallbackName && !isEmpty && originPrimaryQuery.isSuccess && !originPrimaryQuery.data,
+  );
+  const originQuery = originPrimaryQuery.data ? originPrimaryQuery : originFallbackQuery;
+
+  const destPrimaryQuery = usePortByName(destName, !!destName && !isEmpty);
+  const destFallbackQuery = usePortByName(
+    destFallbackName,
+    !!destFallbackName && !isEmpty && destPrimaryQuery.isSuccess && !destPrimaryQuery.data,
+  );
+  const destQuery = destPrimaryQuery.data ? destPrimaryQuery : destFallbackQuery;
 
   if (!no || !routeLine) return <Navigate to={AppRoutes.root} replace />;
 
