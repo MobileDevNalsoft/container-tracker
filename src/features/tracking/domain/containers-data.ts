@@ -1,5 +1,5 @@
 // Sample tracked-container dataset, ported verbatim from Tideline.dc.html.
-import type { ContainerRecord, PortRef, TrackingRequest } from './types';
+import type { ContainerRecord, PortRef } from './types';
 
 function port(code: string, name: string, country: string, role: string): PortRef {
   return { code, name, country, role };
@@ -164,12 +164,4 @@ export const CONTAINERS: ContainerRecord[] = [
     cargo: 'Rubber sheets · 16.0 t', freeDays: 7,
     flags: [{ key: 'docs', sev: 'info', chip: 'NO B/L', label: 'Bill of Lading not received', detail: 'Booking confirmed 01 Aug. Draft B/L still pending from the carrier.', act: 'Request B/L' }],
   },
-];
-
-export const SEED_REQS: TrackingRequest[] = [
-  { id: 's3', no: 'EISU9234078', state: 'fail', cid: null, carrier: 'Evergreen', when: 'Attempted 02 Aug · 14:42' },
-  { id: 's2', no: 'BMOU4456710', state: 'ok', cid: 'c12', when: 'Tracked 01 Aug · 14:02' },
-  { id: 's4', no: 'MEDUSH1240977', state: 'ok', cid: 'c1', kind: 'Bill of Lading', boxes: 3, when: 'Tracked 30 Jul · 11:20' },
-  { id: 's5', no: 'OOLU5173900', state: 'ok', cid: 'c7', when: 'Tracked 29 Jul · 09:36' },
-  { id: 's1', no: 'MSCU7314020', state: 'ok', cid: 'c1', when: 'Tracked 12 Jul · 09:14' },
 ];

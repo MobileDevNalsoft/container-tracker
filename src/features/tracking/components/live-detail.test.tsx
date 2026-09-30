@@ -8,6 +8,7 @@ import { setupServer } from 'msw/node';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import type { InitialEntry } from 'react-router';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { useTrackingStore } from '../store/tracking-store';
 import { LiveDetailPage } from './LiveDetailPage';
 
 // happy-dom actually performs the network fetch for a mounted <iframe src>,
@@ -205,5 +206,24 @@ describe('LiveDetailPage', () => {
     await user.click(screen.getByRole('button', { name: 'Shipments' }));
 
     expect(await screen.findByText('shipments screen')).toBeInTheDocument();
+  });
+
+  it('saves what it loaded onto the container’s recently-tracked card, with the carrier that answered', async () => {
+    server.use(
+      http.get('http://localhost:3000/jsoncargo-api/api/v1/containers/:no/', () =>
+        HttpResponse.json({ data: { container_status: 'Empty returned by Truck', eta_final_destination: '2026-09-24' } }),
+      ),
+    );
+    useTrackingStore.setState({
+      tracked: [{ no: 'MSCU3486464', shippingLine: 'CMA_CGM', lineSource: 'guessed', trackedAt: Date.now() }],
+    });
+
+    renderAt('/live/MSC/MSCU3486464');
+
+    expect(await screen.findByText('Empty returned by Truck')).toBeInTheDocument();
+    expect(useTrackingStore.getState().tracked[0]).toMatchObject({
+      shippingLine: 'MSC',
+      snapshot: { status: 'Empty returned by Truck', eta: '2026-09-24' },
+    });
   });
 });

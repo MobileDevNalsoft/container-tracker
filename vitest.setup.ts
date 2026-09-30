@@ -5,13 +5,17 @@ import { cleanup } from '@testing-library/react';
 
 // window.__ENV__ must exist before any module that imports env.ts is loaded,
 // because env.ts parses it at module scope and throws on invalid config.
-window.__ENV__ = {
-  API_BASE_URL: '/api',
-  ENVIRONMENT: 'development',
-  APP_VERSION: '0.0.0-test',
-  REQUEST_TIMEOUT_MS: 1000,
-  FEATURE_FLAGS: {},
-};
+// Guarded because server-side suites (api/*.test.ts) run in the node
+// environment, where there is no window — and no env.ts to feed.
+if (typeof window !== 'undefined') {
+  window.__ENV__ = {
+    API_BASE_URL: '/api',
+    ENVIRONMENT: 'development',
+    APP_VERSION: '0.0.0-test',
+    REQUEST_TIMEOUT_MS: 1000,
+    FEATURE_FLAGS: {},
+  };
+}
 
 afterEach(() => {
   cleanup();

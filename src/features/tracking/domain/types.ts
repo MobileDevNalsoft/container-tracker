@@ -100,26 +100,42 @@ export interface TimelineEntry {
   t: number;
 }
 
-export interface TrackingRequest {
-  id: string;
+/** The last live status seen for a tracked container — kept so the Track
+ * page's cards can show something without spending a JSONCargo call on every
+ * visit. Plain strings as JSONCargo reported them. */
+export interface TrackedSnapshot {
+  status: string | null;
+  eta: string | null;
+  vessel: string | null;
+  lastLocation: string | null;
+  nextLocation: string | null;
+  lastUpdated: string | null;
+  /** Epoch ms this snapshot was fetched. */
+  capturedAt: number;
+}
+
+/** One container on the Track page's "Recently tracked" list, saved in this
+ * browser. One entry per container number: tracking it again moves it to the
+ * top rather than adding a duplicate. */
+export interface TrackedContainer {
+  /** The compact container number (`MSCU3486464`) — also the entry's id. */
   no: string;
-  // 'live' = no sample-data match, but the carrier prefix resolves to a
-  // JSONCargo-supported shipping line — resolved via a real API call
-  // (features/tracking/api/jsoncargo.queries.ts), not the simulated delay
-  // the other three states use.
-  state: 'search' | 'ok' | 'fail' | 'live';
-  cid: string | null;
-  carrier?: string | null;
-  // Set only when the user explicitly picked a carrier before searching
-  // (see TrackPage's carrier selector) — a plain string, not the
-  // `JsonCargoShippingLine` union, so this domain type doesn't import from
-  // the api/ layer. When present, this is used verbatim for the live lookup
-  // instead of guessing one from the container's owner prefix, which is
-  // what actually makes the result exact rather than a guess.
-  shippingLine?: string;
-  kind?: string;
-  boxes?: number;
-  when: string;
+  // A plain string, not the `JsonCargoShippingLine` union, so this domain type
+  // doesn't import from the api/ layer. null = no carrier known yet; the card
+  // asks for one.
+  shippingLine: string | null;
+  /** 'picked' = the user chose it; 'guessed' = from the owner prefix or a
+   * shipment's customer. Only changes the carrier dropdown's label. */
+  lineSource: 'picked' | 'guessed';
+  /** Epoch ms of the most recent track. */
+  trackedAt: number;
+  /** Set when tracked from the Shipments table. */
+  shipment?: {
+    shipmentNbr: string;
+    customerName: string | null;
+    route: string | null;
+  };
+  snapshot?: TrackedSnapshot;
 }
 
 export interface DashboardView {

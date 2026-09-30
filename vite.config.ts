@@ -2,7 +2,25 @@ import { fileURLToPath, URL } from 'node:url';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { loadEnv } from 'vite';
+import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
+import { proxyOrdsRequest } from './api/otm-api';
+
+/** Dev-time mount of the SAME handler Vercel runs for /otm-api (api/otm-api.ts),
+ * so the ORDS endpoint allowlist behaves identically under
+ * `npm run dev`. Connect strips the mount path, leaving
+ * `/getDoorToDoorShipments?...`, so the endpoint is the path's first segment. */
+function ordsProxy(nodeEnv: Record<string, string>): Plugin {
+  return {
+    name: 'ords-proxy',
+    configureServer(server) {
+      server.middlewares.use('/otm-api', (req, res) => {
+        const url = new URL(req.url ?? '/', 'http://placeholder');
+        void proxyOrdsRequest(req, res, nodeEnv, url.pathname.replace(/^\/+/, ''), url.searchParams);
+      });
+    },
+  };
+}
 
 export default defineConfig(({ mode }) => {
   // Empty prefix = load every var from .env*, not just VITE_-prefixed ones.
@@ -12,7 +30,8 @@ export default defineConfig(({ mode }) => {
   const nodeEnv = loadEnv(mode, process.cwd(), '');
 
   return {
-    plugins: [react(), tailwindcss()],
+    // nodeEnv carries ORDS_* secrets: it goes to the Node-side proxy only.
+    plugins: [react(), tailwindcss(), ordsProxy(nodeEnv)],
     resolve: {
       alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
     },

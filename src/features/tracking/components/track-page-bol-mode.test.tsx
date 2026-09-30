@@ -8,7 +8,6 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { SEED_REQS } from '../domain/containers-data';
 import { useTrackingStore } from '../store/tracking-store';
 import { TrackPage } from './TrackPage';
 
@@ -28,19 +27,12 @@ function renderTrackPage(): void {
 
 describe('container number vs bill of lading mode on the Track page', () => {
   beforeEach(() => {
-    useTrackingStore.setState({
-      reqs: SEED_REQS,
-      trackError: null,
-      trackFix: null,
-      toast: null,
-      subscriptions: {},
-      liveNavigatedIds: {},
-    });
+    useTrackingStore.setState({ tracked: [], lookupNos: {}, autoOpenNo: null, trackError: null, trackFix: null, toast: null, subscriptions: {} });
   });
 
   it('defaults to container-number mode', () => {
     renderTrackPage();
-    expect(screen.getByPlaceholderText(/e\.g\. MSCU7314020/)).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/e\.g\. MSCU3486464/)).toBeInTheDocument();
     expect(screen.queryByPlaceholderText(/^e\.g\. MEDUSH1240977$/)).not.toBeInTheDocument();
   });
 
@@ -50,7 +42,7 @@ describe('container number vs bill of lading mode on the Track page', () => {
 
     await user.click(screen.getByRole('button', { name: 'Bill of lading' }));
 
-    expect(screen.queryByPlaceholderText(/e\.g\. MSCU7314020/)).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText(/e\.g\. MSCU3486464/)).not.toBeInTheDocument();
     expect(screen.getByPlaceholderText(/^e\.g\. MEDUSH1240977$/)).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: /Carrier for this bill of lading/ })).toBeInTheDocument();
     // No auto-detect option for a B/L — an exact carrier is required.

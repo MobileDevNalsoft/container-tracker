@@ -17,6 +17,7 @@ export const StorageKeys = {
   accessToken: key('auth.access-token'),
   refreshToken: key('auth.refresh-token'),
   sidebarCollapsed: key('ui.sidebar-collapsed'),
+  recentlyTracked: key('tracking.recently-tracked'),
 } as const;
 
 export type StorageKey = (typeof StorageKeys)[keyof typeof StorageKeys];

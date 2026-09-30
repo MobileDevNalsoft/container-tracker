@@ -1,161 +1,253 @@
-// Client state for the tracking feature: the "your lookups" request history,
-// per-container alert subscriptions, and the toast — all ephemeral, so this
-// deliberately is NOT persisted (matches the source prototype's in-memory
-// state, which resets on reload).
+// Client state for the tracking feature: the Track page's "Recently tracked"
+// list, per-container alert subscriptions, and the toast.
+//
+// Only the recently-tracked list is persisted — to this browser's
+// localStorage, through the app's best-effort KeyValueStore (a private window
+// or blocked storage just starts empty). Everything else is session state:
+// which cards should look themselves up right now, which one opens its live
+// screen when that lookup lands, the search error, the toast.
 import { create } from 'zustand';
-import { CONTAINERS, SEED_REQS } from '../domain/containers-data';
+import { persist } from 'zustand/middleware';
+import type { PersistStorage, StorageValue } from 'zustand/middleware';
+import { localStorageStore } from '@/shared/storage/local-storage-store';
+import { StorageKeys } from '@/shared/storage/storage-keys';
 import { OWNER } from '../domain/constants';
 import { checkDigit } from '../domain/format';
 import { shippingLineForCarrierName } from '../api/jsoncargo.types';
-import type { TrackingRequest } from '../domain/types';
+import type { TrackedContainer, TrackedSnapshot } from '../domain/types';
 
-interface SubmitOutcome {
-  skippedCount: number;
+/** How many containers the list keeps; the oldest drop off. */
+export const MAX_TRACKED = 12;
+
+export interface TrackContainerInput {
+  no: string;
+  shippingLine: string | null;
+  lineSource: TrackedContainer['lineSource'];
+  shipment?: TrackedContainer['shipment'];
 }
 
 interface TrackingState {
-  reqs: TrackingRequest[];
+  tracked: TrackedContainer[];
+  /** Containers that should look up live status now (fresh searches, a
+   * carrier change, Refresh). Session only: a saved card never spends a
+   * JSONCargo call just because the page was opened. */
+  lookupNos: Record<string, true>;
+  /** The one container whose live screen opens as soon as its lookup
+   * succeeds — set by a single-number search, cleared once it opens. */
+  autoOpenNo: string | null;
   trackError: string | null;
   trackFix: string | null;
   toast: string | null;
   subscriptions: Record<string, boolean>;
-  // Request ids that have already auto-navigated to their live detail page —
-  // a live lookup (unlike the sample-data path's one-shot setTimeout
-  // callback) resolves through a render-time query, so without this guard a
-  // user who hits "back" from the detail page would land on a `TrackPage`
-  // that immediately bounces them forward again on every re-render.
-  liveNavigatedIds: Record<string, boolean>;
-  submitTrack: (
-    raw: string,
-    onSingleResolved: (containerId: string) => void,
-    selectedShippingLine?: string | null,
-  ) => SubmitOutcome | null;
+  /** Search-box submit: validates every number, then tracks the valid ones. */
+  submitTrack: (raw: string, selectedShippingLine?: string | null) => void;
+  /** Adds (or moves to the top) one container — e.g. from the Shipments table. */
+  trackContainer: (input: TrackContainerInput) => void;
+  setTrackedCarrier: (no: string, shippingLine: string) => void;
+  requestLookup: (no: string) => void;
+  /** Saves the latest live status for a container already on the list. */
+  recordSnapshot: (no: string, snapshot: TrackedSnapshot, shippingLine: string) => void;
+  removeTracked: (no: string) => void;
+  clearAutoOpen: () => void;
   clearTrackError: () => void;
   flash: (message: string) => void;
   toggleSubscription: (containerId: string) => void;
-  markLiveNavigated: (requestId: string) => void;
 }
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
-let resolveTimer: ReturnType<typeof setTimeout> | undefined;
 
-export const useTrackingStore = create<TrackingState>()((set, get) => ({
-  reqs: SEED_REQS,
-  trackError: null,
-  trackFix: null,
-  toast: null,
-  subscriptions: {},
-  liveNavigatedIds: {},
+function guessedLine(no: string): string | null {
+  const owner = OWNER[no.slice(0, 4)];
+  return owner ? shippingLineForCarrierName(owner) : null;
+}
 
-  clearTrackError: () => {
-    set({ trackError: null, trackFix: null });
+/** Inserts or refreshes one entry at the top. A deliberate carrier pick beats
+ * whatever was saved; a guess never overwrites a carrier already known. */
+function upsert(list: TrackedContainer[], input: TrackContainerInput, now: number): TrackedContainer[] {
+  const existing = list.find((t) => t.no === input.no);
+  const keepExistingLine = !!existing?.shippingLine && input.lineSource === 'guessed';
+  const entry: TrackedContainer = {
+    ...existing,
+    no: input.no,
+    shippingLine: keepExistingLine ? existing.shippingLine : (input.shippingLine ?? existing?.shippingLine ?? null),
+    lineSource: keepExistingLine ? existing.lineSource : input.lineSource,
+    trackedAt: now,
+    shipment: input.shipment ?? existing?.shipment,
+  };
+  return [entry, ...list.filter((t) => t.no !== input.no)].slice(0, MAX_TRACKED);
+}
+
+type PersistedTracking = Pick<TrackingState, 'tracked'>;
+
+const storage: PersistStorage<PersistedTracking> = {
+  getItem: (name) => localStorageStore.get<StorageValue<PersistedTracking>>(name),
+  setItem: (name, value) => {
+    localStorageStore.set(name, value);
   },
-
-  markLiveNavigated: (requestId) => {
-    set((state) => ({ liveNavigatedIds: { ...state.liveNavigatedIds, [requestId]: true } }));
+  removeItem: (name) => {
+    localStorageStore.remove(name);
   },
+};
 
-  flash: (message) => {
-    set({ toast: message });
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => {
-      set({ toast: null });
-    }, 2400);
-  },
+/** Storage is outside this app's control (another version, a hand edit), so
+ * only well-formed entries survive a reload. */
+function sanitize(value: unknown): TrackedContainer[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter(
+      (t): t is TrackedContainer =>
+        !!t && typeof t === 'object' && typeof (t as TrackedContainer).no === 'string' && typeof (t as TrackedContainer).trackedAt === 'number',
+    )
+    .slice(0, MAX_TRACKED);
+}
 
-  toggleSubscription: (containerId) => {
-    const subscribed = !get().subscriptions[containerId];
-    set((state) => ({ subscriptions: { ...state.subscriptions, [containerId]: subscribed } }));
-    get().flash(subscribed ? 'You will get alerts for every milestone' : 'Alerts turned off');
-  },
+export const useTrackingStore = create<TrackingState>()(
+  persist(
+    (set, get) => ({
+      tracked: [],
+      lookupNos: {},
+      autoOpenNo: null,
+      trackError: null,
+      trackFix: null,
+      toast: null,
+      subscriptions: {},
 
-  submitTrack: (raw, onSingleResolved, selectedShippingLine) => {
-    const all = raw.trim().toUpperCase();
-    if (!all) {
-      set({ trackError: 'Enter a container, bill of lading or booking number to start.', trackFix: null });
-      return null;
-    }
-    const tokens = all
-      .split(/[\s,;]+/)
-      .map((t) => t.replace(/-/g, ''))
-      .filter(Boolean);
-    const good: string[] = [];
-    const bad: Array<{ t: string; fix: string | null }> = [];
-    tokens.forEach((t) => {
-      if (/^[A-Z]{4}\d{7}$/.test(t)) {
-        const want = checkDigit(t.slice(0, 10));
-        if (want !== Number(t[10])) bad.push({ t, fix: t.slice(0, 10) + String(want) });
-        else good.push(t);
-      } else if (/^[A-Z]{3,4}[A-Z0-9]{6,15}$/.test(t)) good.push(t);
-      else bad.push({ t, fix: null });
-    });
+      clearTrackError: () => {
+        set({ trackError: null, trackFix: null });
+      },
 
-    if (!good.length) {
-      const b = bad[0]!;
-      set({
-        trackFix: b.fix,
-        trackError: b.fix
-          ? `${b.t} fails its ISO 6346 check digit — the last digit should be ${b.fix[10]}. We caught this before spending a carrier lookup.`
-          : `"${b.t}" is not a container, bill of lading or booking number. Container numbers are 4 letters + 7 digits, e.g. MSCU7314020.`,
-      });
-      return null;
-    }
+      clearAutoOpen: () => {
+        set({ autoOpenNo: null });
+      },
 
-    const stamp = Date.now();
-    const newReqs: TrackingRequest[] = good.map((t, i) => {
-      const hit = CONTAINERS.find((c) => c.no.replace(/\s/g, '') === t || c.bl === t || c.bkg === t);
-      const carrierName = OWNER[t.slice(0, 4)] || null;
-      // An explicitly-picked carrier always wins over the owner-prefix
-      // guess — that is the entire point of offering the picker: BMOU's
-      // prefix guesses CMA CGM, but a real BMOU-prefixed box can genuinely
-      // be MSC's (confirmed against the live API), so a user who already
-      // knows the real carrier gets an exact query, not a guess that might
-      // come back empty under the wrong shipping_line.
-      if (!hit && selectedShippingLine) {
-        return { id: `r${stamp}${i}`, no: t, state: 'live', cid: null, carrier: carrierName, shippingLine: selectedShippingLine, when: 'Just now' };
-      }
-      // No sample match, but a real carrier we can actually query live —
-      // resolves via a real JSONCargo call (LiveRequestCard), not the
-      // simulated timer below, which only ever produces sample data.
-      if (!hit && carrierName && shippingLineForCarrierName(carrierName)) {
-        return { id: `r${stamp}${i}`, no: t, state: 'live', cid: null, carrier: carrierName, when: 'Just now' };
-      }
-      return {
-        id: `r${stamp}${i}`,
-        no: t,
-        state: 'search',
-        cid: hit ? hit.id : null,
-        carrier: carrierName,
-        when: 'Just now',
-      };
-    });
+      flash: (message) => {
+        set({ toast: message });
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          set({ toast: null });
+        }, 2400);
+      },
 
-    set((state) => ({ reqs: newReqs.concat(state.reqs), trackError: null, trackFix: null }));
-    if (bad.length) {
-      get().flash(`Skipped ${bad.length} number${bad.length > 1 ? 's' : ''} that failed validation`);
-    }
+      toggleSubscription: (containerId) => {
+        const subscribed = !get().subscriptions[containerId];
+        set((state) => ({ subscriptions: { ...state.subscriptions, [containerId]: subscribed } }));
+        get().flash(subscribed ? 'You will get alerts for every milestone' : 'Alerts turned off');
+      },
 
-    const simulated = newReqs.filter((r) => r.state === 'search');
-    clearTimeout(resolveTimer);
-    resolveTimer = setTimeout(() => {
-      const ids = new Map(simulated.map((r) => [r.id, r.cid] as const));
-      set((state) => ({
-        reqs: state.reqs.map((r) => (ids.has(r.id) ? { ...r, state: ids.get(r.id) ? 'ok' : 'fail' } : r)),
-      }));
-      const wins = simulated.filter((r) => r.cid);
-      if (wins.length === 1) {
-        onSingleResolved(wins[0]!.cid!);
-        get().flash(`Now tracking ${wins[0]!.no} — alerts are on`);
-      } else if (wins.length > 1) {
-        get().flash(`Now tracking ${wins.length} containers`);
-      }
-    }, 1600);
+      trackContainer: (input) => {
+        set((state) => ({ tracked: upsert(state.tracked, input, Date.now()) }));
+      },
 
-    return { skippedCount: bad.length };
-  },
-}));
+      setTrackedCarrier: (no, shippingLine) => {
+        set((state) => ({
+          tracked: state.tracked.map((t) => (t.no === no ? { ...t, shippingLine, lineSource: 'picked' } : t)),
+          lookupNos: { ...state.lookupNos, [no]: true },
+        }));
+      },
 
-export const useTrackingReqs = (): TrackingRequest[] => useTrackingStore((s) => s.reqs);
+      requestLookup: (no) => {
+        set((state) => ({ lookupNos: { ...state.lookupNos, [no]: true } }));
+      },
+
+      recordSnapshot: (no, snapshot, shippingLine) => {
+        set((state) => {
+          if (!state.tracked.some((t) => t.no === no)) return state;
+          // The lookup has done its job; revisiting the page shouldn't repeat it.
+          const { [no]: _done, ...lookupNos } = state.lookupNos;
+          return {
+            tracked: state.tracked.map((t) => (t.no === no ? { ...t, snapshot, shippingLine } : t)),
+            lookupNos,
+          };
+        });
+      },
+
+      removeTracked: (no) => {
+        set((state) => {
+          const { [no]: _dropped, ...lookupNos } = state.lookupNos;
+          return {
+            tracked: state.tracked.filter((t) => t.no !== no),
+            lookupNos,
+            autoOpenNo: state.autoOpenNo === no ? null : state.autoOpenNo,
+          };
+        });
+      },
+
+      submitTrack: (raw, selectedShippingLine) => {
+        const all = raw.trim().toUpperCase();
+        if (!all) {
+          set({ trackError: 'Enter a container number to start.', trackFix: null });
+          return;
+        }
+        const tokens = all
+          .split(/[\s,;]+/)
+          .map((t) => t.replace(/-/g, ''))
+          .filter(Boolean);
+        const good: string[] = [];
+        const bad: Array<{ t: string; fix: string | null }> = [];
+        tokens.forEach((t) => {
+          if (/^[A-Z]{4}\d{7}$/.test(t)) {
+            const want = checkDigit(t.slice(0, 10));
+            if (want !== Number(t[10])) bad.push({ t, fix: t.slice(0, 10) + String(want) });
+            else if (!good.includes(t)) good.push(t);
+          } else bad.push({ t, fix: null });
+        });
+
+        if (!good.length) {
+          const b = bad[0]!;
+          set({
+            trackFix: b.fix,
+            trackError: b.fix
+              ? `${b.t} fails its ISO 6346 check digit — the last digit should be ${b.fix[10]}. We caught this before spending a carrier lookup.`
+              : `"${b.t}" is not a container number. Container numbers are 4 letters + 7 digits, e.g. MSCU3486464 — for a bill of lading, use the Bill of lading tab.`,
+          });
+          return;
+        }
+
+        // Every search is a live JSONCargo lookup. An explicitly picked carrier
+        // wins over the owner-prefix guess — BMOU's prefix guesses CMA CGM, but
+        // a real BMOU box can be MSC's (confirmed live), and a wrong carrier
+        // comes back as an empty record rather than an error.
+        const now = Date.now();
+        set((state) => {
+          let tracked = state.tracked;
+          const lookupNos = { ...state.lookupNos };
+          // Reversed so the first number typed ends up on top.
+          [...good].reverse().forEach((no) => {
+            tracked = upsert(
+              tracked,
+              selectedShippingLine
+                ? { no, shippingLine: selectedShippingLine, lineSource: 'picked' }
+                : { no, shippingLine: guessedLine(no), lineSource: 'guessed' },
+              now,
+            );
+            lookupNos[no] = true;
+          });
+          return {
+            tracked,
+            lookupNos,
+            // Only a single-number search jumps straight to the live screen;
+            // several numbers stay on the list to compare.
+            autoOpenNo: good.length === 1 ? good[0]! : null,
+            trackError: null,
+            trackFix: null,
+          };
+        });
+        if (bad.length) {
+          get().flash(`Skipped ${bad.length} number${bad.length > 1 ? 's' : ''} that failed validation`);
+        }
+      },
+    }),
+    {
+      name: StorageKeys.recentlyTracked,
+      version: 1,
+      storage,
+      partialize: (state) => ({ tracked: state.tracked }),
+      merge: (persisted, current) => ({ ...current, tracked: sanitize((persisted as Partial<PersistedTracking> | undefined)?.tracked) }),
+    },
+  ),
+);
+
+export const useTrackedContainers = (): TrackedContainer[] => useTrackingStore((s) => s.tracked);
 export const useTrackError = (): string | null => useTrackingStore((s) => s.trackError);
 export const useTrackFix = (): string | null => useTrackingStore((s) => s.trackFix);
 export const useTrackingToast = (): string | null => useTrackingStore((s) => s.toast);

@@ -1,0 +1,120 @@
+-- ============================================================================
+-- SETUP_D2D_TRACKING.sql -- one-time setup for hourly door-to-door tracking
+-- ----------------------------------------------------------------------------
+-- Run once per environment, BEFORE the first Track press. Replace every
+-- <PLACEHOLDER>. Nothing in here is re-run by the procedures.
+--
+-- DEPLOY ORDER (whole feature):
+--   1. this file (sections A-B)
+--   2. XX_OTM_POST_D2D_TRACKING_EVENT.sql -- after putting the JSONCargo API key
+--      into its c_jsoncargo_api_key constant
+--   3. XX_OTM_START_D2D_TRACKING.sql
+--   4. ORDS_START_D2D_TRACKING.sql
+-- ============================================================================
+
+-- ---------------------------------------------------------------------------
+-- A. CREATE JOB -- as a DBA. XX_OTM_START_D2D_TRACKING creates one scheduler
+--    job per tracked shipment.
+-- ---------------------------------------------------------------------------
+-- grant create job to <OWNING_SCHEMA>;
+
+
+-- ---------------------------------------------------------------------------
+-- B. Network ACL for api.jsoncargo.com -- as a DBA (ADMIN on Autonomous).
+--    The principal is the APEX engine schema, NOT the owning schema:
+--    apex_web_service makes the HTTP call as APEX_nnnnnn (definer's rights).
+--    On zamil-test that is APEX_210100 -- confirmed 30-Sep-2026 from the
+--    ORA-24247 stack ("at APEX_210100.WWV_FLOW_WEB_SERVICES"). Another
+--    environment on a different APEX release has a different APEX_nnnnnn;
+--    the one that already reaches the OTM host is the right one:
+--      select host, principal, privilege from dba_host_aces
+--       where host like '%otmgtm%';
+-- ---------------------------------------------------------------------------
+-- begin
+--    dbms_network_acl_admin.append_host_ace(
+--       host       => 'api.jsoncargo.com',
+--       lower_port => 443,
+--       upper_port => 443,
+--       ace        => xs$ace_type(
+--                        privilege_list => xs$name_list('connect'),
+--                        principal_name => 'APEX_210100',
+--                        principal_type => xs_acl.ptype_db));
+-- end;
+-- /
+--
+-- Check it took:
+--   select host, lower_port, upper_port, principal, privilege
+--     from dba_host_aces
+--    where host = 'api.jsoncargo.com';
+
+
+-- ---------------------------------------------------------------------------
+-- OPTIONAL config (XXOTM_APP_CONFIG), all with working defaults:
+--   APEX_WORKSPACE      only if the schema belongs to more than one workspace;
+--                       the job otherwise looks it up from the schema (needed
+--                       for the OTM_API_AUTH credential).
+--   JSONCARGO_BASE_URL  default https://api.jsoncargo.com/api/v1
+--   OTM_BASE_URL        existing key; the OTM trackingEvents host.
+-- ---------------------------------------------------------------------------
+-- insert into xxotm_app_config (config_key, config_value) values ('APEX_WORKSPACE', '<APEX_WORKSPACE>');
+-- commit;
+
+
+-- ---------------------------------------------------------------------------
+-- SMOKE TEST -- one run by hand, outside the scheduler, then check the log:
+-- ---------------------------------------------------------------------------
+-- set serveroutput on
+-- exec xx_otm_post_d2d_tracking_event('SH20260930-0009', 'MSCU3486464', 'MSC');
+-- select created_date, request_payload, response_payload
+--   from xx_ws_payloads_t
+--  where status_code_gid = 'NAQLEEN.CONTAINER_TRACKING'
+--  order by created_date desc
+--  fetch first 5 rows only;
+
+
+-- ---------------------------------------------------------------------------
+-- TROUBLESHOOTING "ORA-29273: HTTP request failed" (JSONCargo call)
+-- ---------------------------------------------------------------------------
+-- ORA-29273 is only the outer wrapper. Find the real cause -- this call needs
+-- no API key, so an HTTP 401 back means the NETWORK side is fine:
+--
+-- set serveroutput on
+-- declare
+--    l_body clob;
+-- begin
+--    l_body := apex_web_service.make_rest_request(
+--       p_url         => 'https://api.jsoncargo.com/api/v1/containers/MSCU3486464/?shipping_line=MSC',
+--       p_http_method => 'GET',
+--       p_wallet_path => xxotm_get_cfg('WALLET_PATH'));
+--    dbms_output.put_line('HTTP ' || apex_web_service.g_status_code);
+-- exception
+--    when others then
+--       dbms_output.put_line(utl_http.get_detailed_sqlerrm);
+--       dbms_output.put_line(dbms_utility.format_error_stack);
+-- end;
+-- /
+--
+-- Then, by the error underneath:
+--   ORA-24247 network access denied by ACL
+--       -> section B was not run, or went to the wrong principal. Compare:
+--          select host, lower_port, upper_port, principal, privilege
+--            from dba_host_aces
+--           where host in ('api.jsoncargo.com', '*.jsoncargo.com', '*')
+--              or host like '%otmgtm%';
+--          api.jsoncargo.com needs the SAME principal the otmgtm host has.
+--   ORA-29024 certificate validation failure
+--       -> the wallet does not trust Let's Encrypt. api.jsoncargo.com's chain
+--          (checked 30-Sep-2026) is YE2 -> Root YE -> ISRG Root X2 -> ISRG Root X1.
+--          Add both ISRG roots to the wallet WALLET_PATH points at (or the APEX
+--          instance wallet when WALLET_PATH is empty):
+--            https://letsencrypt.org/certs/isrgrootx1.pem
+--            https://letsencrypt.org/certs/isrg-root-x2.pem
+--            orapki wallet add -wallet <wallet dir> -trusted_cert -cert isrgrootx1.pem   -pwd <wallet pwd>
+--            orapki wallet add -wallet <wallet dir> -trusted_cert -cert isrg-root-x2.pem -pwd <wallet pwd>
+--          (<wallet dir> is WALLET_PATH without its "file:" prefix.) New sessions
+--          -- including every scheduler run -- pick the change up.
+--          Not needed on Autonomous Database, whose built-in store has them.
+--   ORA-12535 / ORA-29276 / timeout, ORA-12545 unknown host
+--       -> the DB server has no outbound route or DNS for api.jsoncargo.com.
+--          Open egress to api.jsoncargo.com:443, or route via your HTTP proxy
+--          (apex_web_service p_proxy_override).

@@ -1,20 +1,19 @@
-// The "Track a container" landing screen — ported from the `isAdd` block in
-// Tideline.dc.html, including its `submitTrack`/detection logic.
-import { useCallback, useEffect, useState, type CSSProperties } from 'react';
+// The "Track a container" landing screen — the search box (container number
+// or bill of lading) and the "Recently tracked" list below it. Every search is
+// a live JSONCargo lookup; the list is saved in this browser and also picks up
+// containers tracked from the Shipments table (see tracking-store.ts).
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { AppRoutes } from '@/shared/navigation/routes';
 import { ApiError } from '@/shared/api/api-error';
-import { clickableRow } from '@/shared/ui/clickableRow';
 import { useHoverStyle } from '@/shared/ui/useHoverStyle';
-import { CONTAINERS } from '../domain/containers-data';
-import { CARRIERS, OWNER, SRC } from '../domain/constants';
-import { etaOf, statusOf, timeline } from '../domain/derive';
-import { checkDigit, fmtD, pretty } from '../domain/format';
-import type { ContainerRecord, SourceName, TrackingRequest } from '../domain/types';
-import { useTrackError, useTrackFix, useTrackingReqs, useTrackingStore } from '../store/tracking-store';
+import { OWNER } from '../domain/constants';
+import { checkDigit, pretty } from '../domain/format';
+import type { TrackedContainer } from '../domain/types';
+import { useTrackError, useTrackFix, useTrackedContainers, useTrackingStore } from '../store/tracking-store';
 import { useLiveContainer } from '../api/jsoncargo.queries';
-import { isEmptyLiveSnapshot } from '../api/jsoncargo.transformers';
-import { JSONCARGO_SHIPPING_LINES, shippingLineForCarrierName, shippingLineLabel } from '../api/jsoncargo.types';
+import { isEmptyLiveSnapshot, toTrackedSnapshot } from '../api/jsoncargo.transformers';
+import { JSONCARGO_SHIPPING_LINES, shippingLineLabel } from '../api/jsoncargo.types';
 import type { JsonCargoShippingLine } from '../api/jsoncargo.types';
 
 type SearchMode = 'container' | 'bol';
@@ -42,228 +41,142 @@ function trackButtonLabel(track: string): string {
   return tokens.length > 1 ? `Track ${tokens.length} containers` : 'Track shipment';
 }
 
-// Caps how many 'live' JSONCargo lookups fetch at once from this page's
-// history list. Without it, every 'live'-state request fires its GET the
-// instant the page mounts — up to 8 at once (the `.slice(0, 8)` below) —
+function isShippingLine(value: string | null): value is JsonCargoShippingLine {
+  return !!value && (JSONCARGO_SHIPPING_LINES as readonly string[]).includes(value);
+}
+
+/** `30 Sep · 14:15` in this browser's local time — these are the user's own
+ * actions, not OTM data, so UTC (what fmtD/fmtT show) would read as wrong. */
+function fmtLocal(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return `${pad(d.getDate())} ${d.toLocaleString('en', { month: 'short' })} · ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+// Caps how many live JSONCargo lookups run at once from this page's list.
+// Without it, a multi-number search fires every GET the instant it lands —
 // which queues behind the browser's per-origin connection limit and, if
-// JSONCargo is having a slow moment, turns one bad response into a
-// multi-minute page-wide hang instead of a few queued lookups.
+// JSONCargo is having a slow moment, turns one bad response into a page-wide
+// hang instead of a few queued lookups.
 const LIVE_LOOKUP_CONCURRENCY = 3;
 
-interface RequestCardModel {
-  req: TrackingRequest;
-  container: ContainerRecord | null;
-  liveFetchEnabled: boolean;
-}
+const LINK_BTN = { border: 0, background: 'transparent', padding: 0, font: "600 12px 'Instrument Sans'", color: '#4B686C', display: 'flex', alignItems: 'center', gap: '5px' } as const;
+const QUIET_BTN = { border: 0, background: 'transparent', padding: 0, font: "500 11.5px 'Instrument Sans'", color: '#64748B' } as const;
 
-function RequestCard({ model, rawInput }: { model: RequestCardModel; rawInput: string }): React.ReactElement {
-  const navigate = useNavigate();
-  const { req, container } = model;
-  const isFocused = rawInput && req.no.replace(/\s/g, '') === rawInput;
-  const style: CSSProperties = {
-    background: '#fff',
-    border: `1px solid ${req.state === 'fail' ? '#D1A3AB' : isFocused ? '#99C3C3' : '#C3D5D6'}`,
-    borderRadius: '12px',
-    padding: '17px 20px 18px',
-    boxShadow: '0 1px 2px rgba(13,20,26,.04)',
-    cursor: req.state === 'ok' ? 'pointer' : 'default',
-    animation: req.when === 'Just now' ? 'tl-rise .22s ease-out' : 'none',
-  };
-  const kind = req.kind || 'Container';
-  const boxes = `${req.boxes || 1} ${(req.boxes ?? 1) > 1 ? 'containers' : 'container'}`;
-
-  const isActionable = req.state === 'ok' && !!container;
-  return (
-    <div
-      style={style}
-      {...(isActionable
-        ? clickableRow(() => {
-            navigate(AppRoutes.trackingDetail(container!.id));
-          })
-        : {})}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', gap: '11px', flexWrap: 'wrap' }}>
-        <span style={{ font: "600 15px 'IBM Plex Mono',monospace", letterSpacing: '.04em' }}>{pretty(req.no)}</span>
-        <span style={{ fontSize: '12.5px', color: '#64748B' }}>{kind}</span>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', height: '21px', padding: '0 8px', borderRadius: '5px', background: '#E1EAEA', font: "500 10.5px 'IBM Plex Mono',monospace", color: '#64748B' }}>
-          <svg width="11" height="11" viewBox="0 0 20 20" fill="none" stroke="#94A3B8" strokeWidth={1.5}>
-            <rect x={3.5} y={6.5} width={13} height={7.5} />
-            <path d="M6.5 6.5v7.5M9.5 6.5v7.5M12.5 6.5v7.5" />
-          </svg>
-          {boxes}
-        </span>
-        <span style={{ flex: 1 }} />
-        <span style={{ font: "500 10.5px 'IBM Plex Mono',monospace", color: '#94A3B8', whiteSpace: 'nowrap' }}>{req.when}</span>
-        {req.state === 'search' && (
-          <span style={{ display: 'inline-flex', alignItems: 'center', height: '20px', padding: '0 8px', borderRadius: '5px', background: '#EEE0C0', color: '#6B5D3E', border: '1px solid #DAC69A', font: "600 10.5px 'Instrument Sans'", whiteSpace: 'nowrap' }}>
-            Looking up
-          </span>
-        )}
-        {req.state === 'fail' && (
-          <span style={{ display: 'inline-flex', alignItems: 'center', height: '26px', padding: '0 11px', borderRadius: '6px', background: '#FBE1E5', color: '#DC2626', border: '1px solid #D1A3AB', font: "600 12px 'Instrument Sans'", whiteSpace: 'nowrap' }}>
-            Not found
-          </span>
-        )}
-        {req.state === 'ok' && container && (
-          <span style={{ display: 'inline-flex', alignItems: 'center', height: '26px', padding: '0 11px', borderRadius: '5px', font: "600 12px 'Instrument Sans'", background: '#DEF4E8', color: '#15803D', border: '1px solid #95BEA7', whiteSpace: 'nowrap' }}>
-            {statusOf(container)}
-          </span>
-        )}
-      </div>
-
-      <div style={{ marginTop: '7px', fontSize: '12.5px', color: '#64748B' }}>
-        {req.state === 'search' && `${req.carrier || 'Detecting carrier'} · querying 4 sources`}
-        {req.state === 'fail' && (req.carrier || 'Unrecognised owner prefix')}
-        {req.state === 'ok' && container && `${CARRIERS[container.cc]!.name} (${container.no.slice(0, 4)})`}
-      </div>
-
-      {req.state === 'ok' && container && (() => {
-        const tl = timeline(container);
-        const atIdx = tl.findIndex((e) => e.m.key === container.at);
-        const dep = tl.find((e) => e.m.key === 'departed');
-        const arr = tl.find((e) => e.m.key === 'pod_arrive');
-        const arrivedIdx = tl.findIndex((e) => e.m.key === 'pod_arrive');
-        const eta = etaOf(container);
-        const dest = container.icd || container.pod;
-        const pctFill = atIdx >= tl.length - 1 ? 100 : arrivedIdx >= 0 && atIdx >= arrivedIdx ? 82 : dep?.done ? 52 : 8;
-        return (
-          <div style={{ marginTop: '18px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <span style={{ font: "600 14.5px 'Instrument Sans'", letterSpacing: '-.015em', whiteSpace: 'nowrap' }}>{container.pol.name}</span>
-              <span style={{ width: '11px', height: '11px', flex: 'none', borderRadius: '50%', border: '2px solid #587B7F', background: '#fff' }} />
-              <span style={{ flex: 1, height: '2px', background: '#C3D5D6', borderRadius: '1px', position: 'relative' }}>
-                <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${pctFill}%`, background: '#587B7F', borderRadius: '1px' }} />
-              </span>
-              <svg width="14" height="16" viewBox="0 0 14 16" fill="none" style={{ flex: 'none' }}>
-                <path d="M7 1c-2.6 0-4.7 2.1-4.7 4.7C2.3 9 7 15 7 15s4.7-6 4.7-9.3C11.7 3.1 9.6 1 7 1Z" fill="#F2BD7A" />
-                <circle cx={7} cy={5.6} r={1.7} fill="#fff" />
-              </svg>
-              <span style={{ font: "600 14.5px 'Instrument Sans'", letterSpacing: '-.015em', whiteSpace: 'nowrap' }}>{dest.name}</span>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '10px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span style={{ height: '19px', padding: '0 7px', borderRadius: '4px', background: '#EEF2F6', color: '#3F5A73', font: "600 9.5px/19px 'IBM Plex Mono',monospace", letterSpacing: '.08em' }}>POL</span>
-                <span style={{ fontSize: '12px', color: '#64748B' }}>{dep?.done ? `Departed ${fmtD(dep.t)} ${new Date(dep.t).getUTCFullYear()}` : 'Not sailed yet'}</span>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span style={{ fontSize: '12px', color: '#64748B' }}>
-                  {arrivedIdx >= 0 && atIdx > arrivedIdx && arr ? `Arrived ${fmtD(arr.t)} ${new Date(arr.t).getUTCFullYear()}` : `ETA ${fmtD(eta)} ${new Date(eta).getUTCFullYear()}`}
-                </span>
-                <span style={{ height: '19px', padding: '0 7px', borderRadius: '4px', background: '#EEF2F6', color: '#3F5A73', font: "600 9.5px/19px 'IBM Plex Mono',monospace", letterSpacing: '.08em' }}>POD</span>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
-
-      {req.state === 'search' && (
-        <div style={{ marginTop: '16px' }}>
-          <div style={{ height: '5px', borderRadius: '3px', background: '#E1EAEA', overflow: 'hidden', position: 'relative' }}>
-            <span style={{ position: 'absolute', top: 0, bottom: 0, width: '34%', borderRadius: '3px', background: 'linear-gradient(90deg,#587B7F,#709FA2)', animation: 'tl-sheen 1.4s ease-in-out infinite' }} />
-          </div>
-          <div style={{ marginTop: '11px', display: 'flex', alignItems: 'center', gap: '9px', flexWrap: 'wrap' }}>
-            {(['Carrier', 'Terminal', 'AIS', 'Rail'] as SourceName[]).map((name) => (
-              <span key={name} style={{ display: 'inline-flex', alignItems: 'center', height: '20px', padding: '0 8px', borderRadius: '5px', background: SRC[name].bg, color: SRC[name].fg, font: "500 10px 'IBM Plex Mono',monospace", letterSpacing: '.06em' }}>
-                {name}
-              </span>
-            ))}
-            <span style={{ fontSize: '12px', color: '#64748B' }}>querying live sources…</span>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** Renders a request resolved to a real (non-sample) carrier — fetches
- * current status/ETA/vessel live from JSONCargo. Distinct from `RequestCard`
- * because this data has no lifecycle timeline or exceptions behind it: only
- * what the API actually returns, labeled as such rather than blended in with
- * the sample dataset's rich mock detail.
+/** One recently-tracked container. It shows the last status saved for it, and
+ * only calls JSONCargo when asked to — a fresh search, a carrier change, or
+ * Refresh — so opening this page never spends quota on its own.
  *
- * The carrier is a GUESS from the container's 4-letter owner prefix, and
- * that guess can be wrong — an ISO 6346 owner prefix names who originally
- * registered the box, not who is operating it today; containers get leased
- * and interchanged between carriers constantly. JSONCargo also doesn't 404
- * on a wrong carrier, it returns 200 with an empty record, so the only way
- * to recover is to let the user correct the carrier directly. */
-function LiveRequestCard({
-  req,
+ * The carrier can be a guess from the 4-letter owner prefix, and that guess
+ * can be wrong: an ISO 6346 prefix names who registered the box, not who
+ * operates it today, and JSONCargo answers a wrong carrier with an empty 200
+ * rather than a 404 — so the card lets the user correct it in place. */
+function TrackedCard({
+  entry,
   fetchEnabled,
   onSettled,
 }: {
-  req: TrackingRequest;
+  entry: TrackedContainer;
   fetchEnabled: boolean;
-  onSettled: (id: string) => void;
+  onSettled: (no: string) => void;
 }): React.ReactElement {
   const navigate = useNavigate();
-  // `req.shippingLine` is set only when the user picked a carrier before
-  // searching (TrackPage's carrier selector) — that beats the owner-prefix
-  // guess, since it's what actually makes the query exact instead of a guess
-  // that can come back empty under the wrong carrier.
-  const pickedLine = (req.shippingLine as JsonCargoShippingLine | undefined) ?? null;
-  const guessedLine = pickedLine ?? shippingLineForCarrierName(req.carrier ?? '');
-  const [shippingLine, setShippingLine] = useState<JsonCargoShippingLine | null>(guessedLine);
-  const { data, isPending, isError, isSuccess, error } = useLiveContainer(req.no, shippingLine, fetchEnabled);
+  const lookupRequested = useTrackingStore((s) => !!s.lookupNos[entry.no]);
+  const autoOpen = useTrackingStore((s) => s.autoOpenNo === entry.no);
+  const setTrackedCarrier = useTrackingStore((s) => s.setTrackedCarrier);
+  const requestLookup = useTrackingStore((s) => s.requestLookup);
+  const recordSnapshot = useTrackingStore((s) => s.recordSnapshot);
+  const removeTracked = useTrackingStore((s) => s.removeTracked);
+  const clearAutoOpen = useTrackingStore((s) => s.clearAutoOpen);
+
+  const line = isShippingLine(entry.shippingLine) ? entry.shippingLine : null;
+  const { data, isPending, isError, isSuccess, isFetching, error, refetch, dataUpdatedAt } = useLiveContainer(
+    entry.no,
+    line,
+    lookupRequested && fetchEnabled,
+  );
+  const looking = lookupRequested && !!line;
   const isEmpty = !!data && isEmptyLiveSnapshot(data);
 
-  // Frees this card's concurrency slot for the next queued card the moment
-  // this one has an answer (success or error) — see `LIVE_LOOKUP_CONCURRENCY`.
+  // Frees this card's concurrency slot the moment it has an answer.
   useEffect(() => {
-    if (isSuccess || isError) onSettled(req.id);
-  }, [isSuccess, isError, onSettled, req.id]);
+    if (isSuccess || isError) onSettled(entry.no);
+  }, [isSuccess, isError, onSettled, entry.no]);
 
-  const alreadyNavigated = useTrackingStore((s) => !!s.liveNavigatedIds[req.id]);
-  const markLiveNavigated = useTrackingStore((s) => s.markLiveNavigated);
-
-  // Navigates straight to the detail page the moment a FRESH search
-  // resolves — the user shouldn't have to click "View detail & live map" a
-  // second time after already submitting a number. Guarded through the
-  // store (not a local ref) because this is a render-time query result, not
-  // a one-shot callback: without a guard that survives remounts, hitting
-  // "back" from the detail page would land here and immediately bounce
-  // forward again on every re-render. Once fired, `alreadyNavigated` makes
-  // this card behave like plain history — inline data, manual link only.
+  // Keep what came back, and — for a single fresh search — open its live
+  // screen straight away, so the user doesn't have to click a second time.
+  // autoOpen is cleared first, so returning here with "back" doesn't bounce
+  // forward again.
   useEffect(() => {
-    if (data && !isEmpty && shippingLine && !alreadyNavigated) {
-      markLiveNavigated(req.id);
-      navigate(AppRoutes.liveDetail(shippingLine, req.no));
+    if (!data || isEmpty || !line) return;
+    recordSnapshot(entry.no, toTrackedSnapshot(data, dataUpdatedAt), line);
+    if (autoOpen) {
+      clearAutoOpen();
+      navigate(AppRoutes.liveDetail(line, entry.no));
     }
-  }, [data, isEmpty, shippingLine, alreadyNavigated, markLiveNavigated, navigate, req.id, req.no]);
+  }, [data, isEmpty, line, dataUpdatedAt, autoOpen, recordSnapshot, clearAutoOpen, navigate, entry.no]);
+
+  const shown = data && !isEmpty ? toTrackedSnapshot(data, dataUpdatedAt) : entry.snapshot;
+  const fields = shown
+    ? [
+        { k: 'Status', v: shown.status },
+        { k: 'ETA', v: shown.eta },
+        { k: 'Vessel', v: shown.vessel },
+        shown.nextLocation
+          ? { k: 'Last / next location', v: `${shown.lastLocation ?? '—'} → ${shown.nextLocation}` }
+          : { k: 'Last location', v: shown.lastLocation },
+        { k: 'Carrier last updated', v: shown.lastUpdated },
+      ].filter((f) => f.v)
+    : [];
+  const shipment = entry.shipment;
 
   return (
-    <div style={{ background: '#fff', border: '1px solid #C3D5D6', borderRadius: '12px', padding: '17px 20px 18px', boxShadow: '0 1px 2px rgba(13,20,26,.04)' }}>
+    <div style={{ background: '#fff', border: '1px solid #C3D5D6', borderRadius: '12px', padding: '17px 20px 16px', boxShadow: '0 1px 2px rgba(13,20,26,.04)' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '11px', flexWrap: 'wrap' }}>
-        <span style={{ font: "600 15px 'IBM Plex Mono',monospace", letterSpacing: '.04em' }}>{pretty(req.no)}</span>
+        <span style={{ font: "600 15px 'IBM Plex Mono',monospace", letterSpacing: '.04em' }}>{pretty(entry.no)}</span>
         <span style={{ fontSize: '11.5px', color: '#64748B' }}>Carrier:</span>
         <select
-          aria-label={`Correct the carrier for ${req.no}`}
-          value={shippingLine ?? ''}
+          aria-label={`Correct the carrier for ${entry.no}`}
+          value={line ?? ''}
           onChange={(e) => {
-            setShippingLine(e.target.value as JsonCargoShippingLine);
+            setTrackedCarrier(entry.no, e.target.value);
           }}
           style={{ height: '24px', borderRadius: '5px', border: '1px solid #C3D5D6', background: '#F0F4F4', font: "500 11.5px 'Instrument Sans'", color: '#1E293B', padding: '0 6px' }}
         >
-          {JSONCARGO_SHIPPING_LINES.map((line) => (
-            <option key={line} value={line}>
-              {shippingLineLabel(line)}
-              {line === pickedLine ? ' (your pick)' : line === guessedLine ? ' (guessed)' : ''}
+          {!line && <option value="">Pick carrier…</option>}
+          {JSONCARGO_SHIPPING_LINES.map((option) => (
+            <option key={option} value={option}>
+              {shippingLineLabel(option)}
+              {option === line ? (entry.lineSource === 'picked' ? ' (your pick)' : ' (guessed)') : ''}
             </option>
           ))}
         </select>
         <span style={{ flex: 1 }} />
-        <span style={{ display: 'inline-flex', alignItems: 'center', height: '19px', padding: '0 7px', borderRadius: '4px', background: '#DEF4E8', color: '#15803D', font: "600 9.5px 'IBM Plex Mono',monospace", letterSpacing: '.05em', whiteSpace: 'nowrap' }}>
-          LIVE · JSONCARGO
-        </span>
+        <span style={{ font: "500 10.5px 'IBM Plex Mono',monospace", color: '#94A3B8', whiteSpace: 'nowrap' }}>Tracked {fmtLocal(entry.trackedAt)}</span>
       </div>
 
-      {isPending && (
-        <div style={{ marginTop: '12px', fontSize: '12.5px', color: '#64748B' }}>
-          {fetchEnabled ? `Querying ${shippingLine ? shippingLineLabel(shippingLine) : 'the carrier'} live…` : 'Waiting for other lookups to finish…'}
+      {shipment && (
+        <div style={{ marginTop: '7px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', fontSize: '12.5px', color: '#64748B' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', height: '20px', padding: '0 7px', borderRadius: '5px', background: '#E1EAEA', font: "600 10.5px 'IBM Plex Mono',monospace", color: '#3A5255', letterSpacing: '.03em' }}>
+            {shipment.shipmentNbr}
+          </span>
+          {[shipment.customerName, shipment.route].filter(Boolean).join(' · ')}
         </div>
       )}
 
-      {isError && (
+      {!line && (
+        <div style={{ marginTop: '12px', fontSize: '12.5px', color: '#B45309' }}>
+          The carrier couldn&apos;t be guessed from this number — pick it above to look the container up.
+        </div>
+      )}
+
+      {looking && isPending && (
+        <div style={{ marginTop: '12px', fontSize: '12.5px', color: '#64748B' }}>
+          {fetchEnabled ? `Querying ${shippingLineLabel(line)} live…` : 'Waiting for other lookups to finish…'}
+        </div>
+      )}
+
+      {looking && isError && (
         <div style={{ marginTop: '14px', display: 'flex', alignItems: 'flex-start', gap: '10px', padding: '12px 14px', borderRadius: '9px', background: '#FBE1E5', border: '1px solid #D1A3AB' }}>
           <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="#EF4444" strokeWidth={1.8} strokeLinecap="round" style={{ flex: 'none', marginTop: '1px' }}>
             <circle cx={10} cy={10} r={7} />
@@ -282,56 +195,70 @@ function LiveRequestCard({
             <path d="M10 6.6v4M10 13.4h.01" />
           </svg>
           <span style={{ fontSize: '12.5px', lineHeight: 1.5, color: '#B45309', flex: 1 }}>
-            No data came back for {shippingLine ? shippingLineLabel(shippingLine) : 'this carrier'} — that usually
-            means it's the wrong carrier, not that the container has no data. Try another one above.
+            No data came back for {line ? shippingLineLabel(line) : 'this carrier'} — that usually
+            means it&apos;s the wrong carrier, not that the container has no data. Try another one above.
           </span>
         </div>
       )}
 
-      {data && !isEmpty && (
+      {!isEmpty && fields.length > 0 && (
         <div style={{ marginTop: '12px', display: 'grid', gridTemplateColumns: 'repeat(2,1fr)', gap: '10px 24px' }}>
-          {[
-            { k: 'Status', v: data.status },
-            { k: 'ETA', v: data.etaFinalDestination },
-            // Current vessel implies "actively sailing right now" — an empty
-            // or gate-out container legitimately has no current vessel, only
-            // a last one, confirmed against a real response. Prefer current,
-            // fall back to last, rather than silently dropping the field.
-            {
-              k: data.currentVessel ? 'Current vessel' : 'Last vessel',
-              v: data.currentVessel
-                ? `${data.currentVessel}${data.currentVoyage ? ` · ${data.currentVoyage}` : ''}`
-                : data.lastVessel
-                  ? `${data.lastVessel}${data.lastVoyage ? ` · ${data.lastVoyage}` : ''}`
-                  : null,
-            },
-            { k: 'Last / next location', v: data.lastLocation || data.nextLocation ? `${data.lastLocation ?? '—'} → ${data.nextLocation ?? '—'}` : null },
-            { k: 'Loading / discharge port', v: data.loadingPort || data.dischargingPort ? `${data.loadingPort ?? '—'} → ${data.dischargingPort ?? '—'}` : null },
-            { k: 'Last updated', v: data.lastUpdated },
-          ]
-            .filter((f) => f.v)
-            .map((f) => (
-              <div key={f.k}>
-                <div style={{ fontSize: '11px', color: '#64748B', marginBottom: '2px' }}>{f.k}</div>
-                <div style={{ fontSize: '12.5px', color: '#1E293B' }}>{f.v}</div>
-              </div>
-            ))}
+          {fields.map((f) => (
+            <div key={f.k}>
+              <div style={{ fontSize: '11px', color: '#64748B', marginBottom: '2px' }}>{f.k}</div>
+              <div style={{ fontSize: '12.5px', color: '#1E293B' }}>{f.v}</div>
+            </div>
+          ))}
         </div>
       )}
 
-      {data && !isEmpty && !!shippingLine && (
-        <button
-          onClick={() => {
-            navigate(AppRoutes.liveDetail(shippingLine, req.no));
-          }}
-          style={{ marginTop: '14px', border: 0, background: 'transparent', padding: 0, font: "600 12px 'Instrument Sans'", color: '#4B686C', display: 'flex', alignItems: 'center', gap: '5px' }}
-        >
-          View detail &amp; live map
-          <svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round">
-            <path d="M8 5l5 5-5 5" />
-          </svg>
-        </button>
+      {!!line && !looking && !shown && (
+        <div style={{ marginTop: '12px', fontSize: '12.5px', color: '#94A3B8', fontStyle: 'italic' }}>
+          No status saved yet — refresh, or open live tracking.
+        </div>
       )}
+
+      <div style={{ marginTop: '14px', display: 'flex', alignItems: 'center', gap: '16px' }}>
+        {!!line && (
+          <button
+            onClick={() => {
+              navigate(AppRoutes.liveDetail(line, entry.no));
+            }}
+            style={LINK_BTN}
+          >
+            View detail &amp; live map
+            <svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round">
+              <path d="M8 5l5 5-5 5" />
+            </svg>
+          </button>
+        )}
+        <span style={{ flex: 1 }} />
+        {shown && !isEmpty && (
+          <span style={{ font: "500 10.5px 'IBM Plex Mono',monospace", color: '#94A3B8' }}>as of {fmtLocal(shown.capturedAt)}</span>
+        )}
+        {!!line && (
+          <button
+            aria-label={`Refresh ${entry.no}`}
+            disabled={isFetching}
+            onClick={() => {
+              requestLookup(entry.no);
+              void refetch();
+            }}
+            style={{ ...QUIET_BTN, opacity: isFetching ? 0.6 : 1 }}
+          >
+            {isFetching ? 'Refreshing…' : 'Refresh'}
+          </button>
+        )}
+        <button
+          aria-label={`Remove ${entry.no}`}
+          onClick={() => {
+            removeTracked(entry.no);
+          }}
+          style={QUIET_BTN}
+        >
+          Remove
+        </button>
+      </div>
     </div>
   );
 }
@@ -349,12 +276,13 @@ export function TrackPage(): React.ReactElement {
   const [selectedCarrier, setSelectedCarrier] = useState<JsonCargoShippingLine | ''>('');
   const trackError = useTrackError();
   const trackFix = useTrackFix();
-  const reqs = useTrackingReqs();
+  const tracked = useTrackedContainers();
+  const lookupNos = useTrackingStore((s) => s.lookupNos);
   const submitTrack = useTrackingStore((s) => s.submitTrack);
   const clearTrackError = useTrackingStore((s) => s.clearTrackError);
 
-  // Which 'live' lookups already have an answer (success or error) — drives
-  // the LIVE_LOOKUP_CONCURRENCY gate below. Local to this page: it's a
+  // Which lookups already have an answer (success or error) — drives the
+  // LIVE_LOOKUP_CONCURRENCY gate below. Local to this page: it's a
   // rendering throttle for this mount's request burst, not state worth
   // persisting across navigations.
   const [settledLiveIds, setSettledLiveIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -380,16 +308,9 @@ export function TrackPage(): React.ReactElement {
   const [bolError, setBolError] = useState<string | null>(null);
 
   const det = detection(track);
-  const rawInput = track.trim().toUpperCase().replace(/[\s-]+/g, '');
 
   const submit = (): void => {
-    submitTrack(
-      track,
-      (containerId) => {
-        navigate(AppRoutes.trackingDetail(containerId));
-      },
-      selectedCarrier || null,
-    );
+    submitTrack(track, selectedCarrier || null);
     setTrack('');
   };
 
@@ -416,20 +337,16 @@ export function TrackPage(): React.ReactElement {
     { color: '#3A5255' },
   );
 
-  // Sequential, not a plain .map: a live card only gets a slot once earlier
-  // live cards in the list have either settled or already used up the cap.
+  // Sequential, not a plain .map: a card only gets a lookup slot once earlier
+  // cards have either settled or already used up the cap.
   let activeLiveSlots = 0;
-  const models: RequestCardModel[] = reqs.slice(0, 8).map((req) => {
-    let liveFetchEnabled = true;
-    if (req.state === 'live' && !settledLiveIds.has(req.id)) {
-      liveFetchEnabled = activeLiveSlots < LIVE_LOOKUP_CONCURRENCY;
-      if (liveFetchEnabled) activeLiveSlots++;
+  const models = tracked.map((entry) => {
+    let fetchEnabled = true;
+    if (lookupNos[entry.no] && !settledLiveIds.has(entry.no)) {
+      fetchEnabled = activeLiveSlots < LIVE_LOOKUP_CONCURRENCY;
+      if (fetchEnabled) activeLiveSlots++;
     }
-    return {
-      req,
-      container: req.cid ? CONTAINERS.find((c) => c.id === req.cid) || null : null,
-      liveFetchEnabled,
-    };
+    return { entry, fetchEnabled };
   });
 
   return (
@@ -532,7 +449,7 @@ export function TrackPage(): React.ReactElement {
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') submit();
                     }}
-                    placeholder="e.g. MSCU7314020, MEDUSH1240977 or a booking number"
+                    placeholder="e.g. MSCU3486464, MEDU6324205"
                     style={{
                       flex: '1 1 200px', minWidth: '160px', height: '100%', border: 0, outline: 0,
                       background: 'transparent', font: "500 15px 'IBM Plex Mono',monospace", letterSpacing: '.02em',
@@ -651,8 +568,10 @@ export function TrackPage(): React.ReactElement {
       <div style={{ padding: '34px 24px 72px' }}>
         <div style={{ maxWidth: '1000px', margin: '0 auto' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '16px' }}>
-            <span style={{ font: "500 10px 'IBM Plex Mono',monospace", letterSpacing: '.16em', color: '#64748B' }}>YOUR LOOKUPS</span>
-            <span style={{ font: "500 10px 'IBM Plex Mono',monospace", color: '#94A3B8' }}>{reqs.length} lookups</span>
+            <span style={{ font: "500 10px 'IBM Plex Mono',monospace", letterSpacing: '.16em', color: '#64748B' }}>RECENTLY TRACKED</span>
+            <span style={{ font: "500 10px 'IBM Plex Mono',monospace", color: '#94A3B8' }}>
+              {tracked.length} {tracked.length === 1 ? 'container' : 'containers'}
+            </span>
             <span style={{ flex: 1, height: '1px', background: '#C3D5D6' }} />
             <button
               onClick={() => {
@@ -669,15 +588,19 @@ export function TrackPage(): React.ReactElement {
             </button>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '11px' }}>
-            {models.map((model) =>
-              model.req.state === 'live' ? (
-                <LiveRequestCard key={model.req.id} req={model.req} fetchEnabled={model.liveFetchEnabled} onSettled={markLiveSettled} />
-              ) : (
-                <RequestCard key={model.req.id} model={model} rawInput={rawInput} />
-              ),
-            )}
-          </div>
+          {models.length === 0 ? (
+            <div style={{ padding: '34px 20px', borderRadius: '12px', border: '1px dashed #C3D5D6', background: '#fff', textAlign: 'center', fontSize: '13px', lineHeight: 1.6, color: '#64748B' }}>
+              No containers tracked yet. Search for one above, or press Track on a shipment in Shipments —
+              <br />
+              they&apos;ll be listed here, newest first, with their last known status.
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '11px' }}>
+              {models.map((model) => (
+                <TrackedCard key={model.entry.no} entry={model.entry} fetchEnabled={model.fetchEnabled} onSettled={markLiveSettled} />
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>

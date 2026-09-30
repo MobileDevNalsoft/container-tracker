@@ -6,17 +6,18 @@
 // (`/tracking/:id`): that page renders the sample dataset's invented
 // 17-milestone lifecycle, which has no equivalent here — this page shows
 // only what the live API actually returned.
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router';
 import { AppRoutes, backLinkFrom } from '@/shared/navigation/routes';
 import { ApiError } from '@/shared/api/api-error';
 import { useHoverStyle } from '@/shared/ui/useHoverStyle';
 import { useLiveContainer, useNearbyPorts, usePortByName, useVesselPositionByName } from '../api/jsoncargo.queries';
-import { isEmptyLiveSnapshot } from '../api/jsoncargo.transformers';
+import { isEmptyLiveSnapshot, toTrackedSnapshot } from '../api/jsoncargo.transformers';
 import type { NearbyPort } from '../api/jsoncargo.transformers';
 import { JSONCARGO_SHIPPING_LINES, shippingLineLabel } from '../api/jsoncargo.types';
 import type { JsonCargoShippingLine } from '../api/jsoncargo.types';
 import { pretty } from '../domain/format';
+import { useTrackingStore } from '../store/tracking-store';
 
 function isShippingLine(value: string | undefined): value is JsonCargoShippingLine {
   return !!value && (JSONCARGO_SHIPPING_LINES as readonly string[]).includes(value);
@@ -84,8 +85,16 @@ export function LiveDetailPage(): React.ReactElement {
     { background: '#C3D5D6', color: '#1E293B' },
   );
 
-  const { data, isPending, isError, error } = useLiveContainer(no, shippingLine, !!no && !!shippingLine);
+  const { data, isPending, isError, error, dataUpdatedAt } = useLiveContainer(no, shippingLine, !!no && !!shippingLine);
   const isEmpty = !!data && isEmptyLiveSnapshot(data);
+
+  // Saves this lookup onto the container's "Recently tracked" card (a no-op
+  // for a container that isn't on the list), with the carrier that actually
+  // answered — so a correction made here sticks on the card too.
+  const recordSnapshot = useTrackingStore((s) => s.recordSnapshot);
+  useEffect(() => {
+    if (data && !isEmpty && shippingLine) recordSnapshot(no, toTrackedSnapshot(data, dataUpdatedAt), shippingLine);
+  }, [data, isEmpty, shippingLine, dataUpdatedAt, no, recordSnapshot]);
   const vesselName = useMemo(() => (data ? data.currentVessel || data.lastVessel : null), [data]);
   const vesselQuery = useVesselPositionByName(vesselName, !!vesselName && !isEmpty);
   const resolvedPosition = vesselQuery.data?.position ?? null;

@@ -1,6 +1,7 @@
 {
   "rewrites": [
     { "source": "/jsoncargo-api/(.*)", "destination": "/api/jsoncargo-api?jsoncargoPath=$1" },
-    { "source": "/((?!api/|jsoncargo-api/).*)", "destination": "/index.html" }
+    { "source": "/otm-api/(.*)", "destination": "/api/otm-api?otmPath=$1" },
+    { "source": "/((?!api/|jsoncargo-api/|otm-api/).*)", "destination": "/index.html" }
   ]
 }

@@ -4,6 +4,7 @@
 // which JSONCargo's "current status + next/last location" response cannot
 // populate — presenting it as a ContainerRecord would silently invent data
 // the API never returned.
+import type { TrackedSnapshot } from '../domain/types';
 import type { JsonCargoBolDto, JsonCargoContainerDto, JsonCargoPortDto, JsonCargoVesselBasicDto } from './jsoncargo.types';
 
 export interface LiveContainerSnapshot {
@@ -83,6 +84,26 @@ export function isEmptyLiveSnapshot(snapshot: LiveContainerSnapshot): boolean {
     !snapshot.etaFinalDestination &&
     !snapshot.atdOrigin
   );
+}
+
+/** The slice of a live lookup worth keeping on a Track-page card, so the card
+ * can show a last-known status without another JSONCargo call. Current vessel
+ * beats last vessel, as everywhere else this data is shown. */
+export function toTrackedSnapshot(snapshot: LiveContainerSnapshot, capturedAt: number): TrackedSnapshot {
+  const vessel = snapshot.currentVessel
+    ? `${snapshot.currentVessel}${snapshot.currentVoyage ? ` · ${snapshot.currentVoyage}` : ''}`
+    : snapshot.lastVessel
+      ? `${snapshot.lastVessel}${snapshot.lastVoyage ? ` · ${snapshot.lastVoyage}` : ''}`
+      : null;
+  return {
+    status: snapshot.status,
+    eta: snapshot.etaFinalDestination,
+    vessel,
+    lastLocation: snapshot.lastLocation,
+    nextLocation: snapshot.nextLocation,
+    lastUpdated: snapshot.lastUpdated,
+    capturedAt,
+  };
 }
 
 export interface VesselPosition {
