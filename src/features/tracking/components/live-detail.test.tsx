@@ -74,6 +74,63 @@ describe('LiveDetailPage', () => {
     expect(src).toContain('name=MSC+ALIYA');
   });
 
+  it('falls back to the loading/discharging port when shipped-from/to names an inland place Port Finder has no record of', async () => {
+    server.use(
+      http.get('http://localhost:3000/jsoncargo-api/api/v1/containers/:no/', () =>
+        HttpResponse.json({
+          data: {
+            container_status: 'Vessel Departure',
+            last_vessel_name: 'CMA CGM CENDRILLON',
+            loading_port: 'MUNDRA (IN)',
+            discharging_port: 'JEDDAH (SA)',
+            // Not a searchable sea port — an inland ICD Port Finder has no
+            // record of, unlike the real sea port named as the loading port.
+            shipped_from: 'PALWAL, HR',
+            shipped_to: 'JEDDAH',
+          },
+        }),
+      ),
+      http.get('http://localhost:3000/jsoncargo-api/api/v1/vessel/finder', () =>
+        HttpResponse.json({ data: [{ uuid: 'u-1', name: 'CMA CGM CENDRILLON', imo: '9999999' }], pagination: { total: 1 } }),
+      ),
+      http.get('http://localhost:3000/jsoncargo-api/api/v1/vessel/basic', () =>
+        HttpResponse.json({ data: { name: 'CMA CGM CENDRILLON', imo: '9999999', lat: 19.711, lon: 58.053, speed: 13.1 } }),
+      ),
+      http.get('http://localhost:3000/jsoncargo-api/api/v1/port/find', ({ request }) => {
+        const url = new URL(request.url);
+        const name = url.searchParams.get('name');
+        if (name === 'PALWAL') return HttpResponse.json({ data: [], pagination: { total: 0 } });
+        if (name === 'MUNDRA') {
+          return HttpResponse.json({
+            data: [{ port_name: 'Mundra', country_iso: 'IN', unlocode: 'INMUN', port_type: 'seaport', lat: 22.7392, lon: 69.7047 }],
+            pagination: { total: 1 },
+          });
+        }
+        if (name === 'JEDDAH') {
+          return HttpResponse.json({
+            data: [{ port_name: 'Jeddah', country_iso: 'SA', unlocode: 'SAJED', port_type: 'seaport', lat: 21.4858, lon: 39.1925 }],
+            pagination: { total: 1 },
+          });
+        }
+        return HttpResponse.json({ data: [], pagination: { total: 0 } });
+      }),
+    );
+
+    renderAt('/live/CMA_CGM/FFAU4917990');
+
+    const iframe = await screen.findByTitle('Live vessel position');
+    // Origin falls back to the loading port's resolved coordinates — Port
+    // Finder has nothing for "PALWAL", the preferred shipped-from name.
+    await expect
+      .poll(() => iframe.getAttribute('src'))
+      .toContain('originLat=22.7392');
+    const src = iframe.getAttribute('src') ?? '';
+    expect(src).toContain('originLon=69.7047');
+    expect(src).toContain('originName=Mundra');
+    expect(src).toContain('destLat=21.4858');
+    expect(src).toContain('destName=Jeddah');
+  });
+
   it('explains when the container has no vessel to plot', async () => {
     server.use(
       http.get('http://localhost:3000/jsoncargo-api/api/v1/containers/:no/', () =>

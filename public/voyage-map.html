@@ -11,26 +11,38 @@
 <style>
   html,body{margin:0;height:100%;background:#1E2D2F;overflow:hidden}
   #chart{width:100%;height:100%;display:block}
+  #chart.pannable{cursor:grab}
+  #chart.pannable:active{cursor:grabbing}
   .lbl{font:600 10px/1 'IBM Plex Mono',monospace;letter-spacing:.09em;fill:#C3D5D6}
   .lbl-sm{font:500 9px/1 'IBM Plex Mono',monospace;letter-spacing:.06em;fill:#587B7F}
   .lbl-name{font:600 11px/1 'Instrument Sans',system-ui;letter-spacing:.01em;fill:#F0F4F4}
   @keyframes ping{0%{r:7;opacity:.75}100%{r:26;opacity:0}}
   @keyframes march{to{stroke-dashoffset:-22}}
+  #zoomControls{position:absolute;right:18px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:1px;background:rgba(10,16,22,.92);border:1px solid rgba(255,255,255,.1);border-radius:8px;overflow:hidden;backdrop-filter:blur(12px)}
+  #zoomControls button{width:30px;height:30px;border:0;background:transparent;color:#C3D5D6;font:500 15px 'Instrument Sans',system-ui;cursor:pointer;line-height:1}
+  #zoomControls button:hover{background:rgba(112,159,162,.16);color:#F0F4F4}
+  #zoomControls button:not(:last-child){border-bottom:1px solid rgba(255,255,255,.08)}
+  #zoomControls button#zoomReset{font-size:12px}
 </style>
 </head>
 <body>
 <svg id="chart"></svg>
+<div id="zoomControls">
+  <button id="zoomIn" type="button" aria-label="Zoom in" title="Zoom in">+</button>
+  <button id="zoomOut" type="button" aria-label="Zoom out" title="Zoom out">&minus;</button>
+  <button id="zoomReset" type="button" aria-label="Reset view" title="Reset to world view">&#8962;</button>
+</div>
 <script>
 const params = new URLSearchParams(location.search);
 const MINI = params.get('mode') === 'mini';
+
+if (MINI) document.getElementById('zoomControls').style.display = 'none';
 
 // Live mode: a real vessel position (lat/lon) from the JSONCargo Basic
 // Vessel Tracking API, passed in by the app — see
 // src/features/tracking/components/LiveDetailPage.tsx. Distinct from the
 // demo mode below because there is no fixed route for a real vessel, only a
-// point (plus optionally real nearby places from the Port Finder API):
-// drawing a fake route through it would misrepresent data the API never
-// returned.
+// point (plus optionally real nearby places from the Port Finder API).
 function parsePlaces(raw) {
   if (!raw) return [];
   try {
@@ -75,6 +87,16 @@ function lineFor(proj) {
   return d3.line().x(d => proj(d)[0]).y(d => proj(d)[1]).curve(d3.curveCatmullRom.alpha(.6));
 }
 
+// On-screen bearing (degrees, clockwise from up) from one [lon,lat] point to
+// another, in the projected pixel space the vessel icon is actually drawn
+// in — not a great-circle compass bearing, which wouldn't necessarily match
+// the angle of the route line drawn on this Mercator projection.
+function bearingScreen(proj, from, to) {
+  const [x1, y1] = proj(from);
+  const [x2, y2] = proj(to);
+  return Math.atan2(x2 - x1, -(y2 - y1)) * 180 / Math.PI;
+}
+
 const PORTS = [
   { code:'CNSHA', name:'Shanghai',    lon:121.47, lat:31.23, role:'POL',  done:true },
   { code:'SGSIN', name:'Singapore',   lon:103.85, lat:1.29,  role:'T/S',  done:true },
@@ -92,27 +114,60 @@ const VESSEL = { lon:75.7, lat:9.0, heading:-40 };
 const svg = d3.select('#chart');
 let W = 0, H = 0;
 
+// Zoom is only offered on the full map (not the small `mode=mini` inset,
+// which is a fixed regional preview with no room for controls). The world
+// layer (land/graticule/borders/route paths) gets the raw zoom transform;
+// point markers (ports/vessel/labels/cards) are repositioned to the zoomed
+// screen coordinate but never scaled themselves, so pins and text stay a
+// constant, readable size at any zoom level.
+let zoomBehavior = null;
+let lastTransform = d3.zoomIdentity;
+let markers = [];
+
+function addMarker(proj, lon, lat, render) {
+  const [x, y] = proj([lon, lat]);
+  const g = svg.append('g').attr('transform', `translate(${x},${y})`);
+  render(g);
+  if (!MINI) markers.push({ x, y, g });
+  return g;
+}
+
+function placeMarkers() {
+  markers.forEach(m => {
+    const p = lastTransform.apply([m.x, m.y]);
+    m.g.attr('transform', `translate(${p[0]},${p[1]})`);
+  });
+}
+
 function draw(land, borders) {
   W = document.body.clientWidth; H = document.body.clientHeight;
   svg.attr('viewBox', `0 0 ${W} ${H}`).selectAll('*').remove();
+  markers = [];
 
   const pad = MINI ? 26 : 90;
-  const livePoints = LIVE
-    ? [[LIVE.lon, LIVE.lat]]
-        .concat(LIVE.places.map(p => [p.lon, p.lat]))
-        .concat(LIVE.origin ? [[LIVE.origin.lon, LIVE.origin.lat]] : [])
-        .concat(LIVE.dest ? [[LIVE.dest.lon, LIVE.dest.lat]] : [])
-    : null;
-  const focus = LIVE
-    ? { type:'MultiPoint', coordinates: livePoints }
-    : { type:'MultiPoint', coordinates: SAILED.concat(AHEAD, RAIL, [[124,34],[70,-2]]) };
-  const proj = LIVE && livePoints.length === 1
-    // A single point has no extent to fit — fitExtent on one coordinate
-    // would zoom in to the point itself (max scale), which is useless for
-    // orientation. Center on it at a fixed, readable zoom level instead.
-    // With real nearby places to plot, fitExtent them all in frame instead.
-    ? d3.geoMercator().center(focus.coordinates[0]).scale(MINI ? 900 : 1800).translate([W / 2, H / 2])
-    : d3.geoMercator().fitExtent([[pad, pad],[W - pad, H - pad]], focus);
+
+  let proj;
+  if (MINI) {
+    // Small inset preview: keep the tight regional crop around the plotted
+    // points — a quick glance at the route, not world orientation.
+    const livePoints = LIVE
+      ? [[LIVE.lon, LIVE.lat]]
+          .concat(LIVE.places.map(p => [p.lon, p.lat]))
+          .concat(LIVE.origin ? [[LIVE.origin.lon, LIVE.origin.lat]] : [])
+          .concat(LIVE.dest ? [[LIVE.dest.lon, LIVE.dest.lat]] : [])
+      : null;
+    const focus = LIVE
+      ? { type:'MultiPoint', coordinates: livePoints }
+      : { type:'MultiPoint', coordinates: SAILED.concat(AHEAD, RAIL, [[124,34],[70,-2]]) };
+    proj = (LIVE && livePoints.length === 1)
+      ? d3.geoMercator().center(focus.coordinates[0]).scale(900).translate([W / 2, H / 2])
+      : d3.geoMercator().fitExtent([[pad, pad],[W - pad, H - pad]], focus);
+  } else {
+    // Full map: always show the whole world by default so the user has
+    // global orientation; zoom/pan (wheel, drag, pinch, or the +/- buttons)
+    // is how they get in close to the vessel/ports.
+    proj = d3.geoMercator().fitExtent([[pad, pad],[W - pad, H - pad]], { type: 'Sphere' });
+  }
   const path = d3.geoPath(proj);
 
   const defs = svg.append('defs');
@@ -122,73 +177,94 @@ function draw(land, borders) {
 
   svg.append('rect').attr('width',W).attr('height',H).attr('fill','#1E2D2F');
 
+  const worldG = MINI ? svg : svg.append('g').attr('class','world');
+  const nonScaling = MINI ? null : 'non-scaling-stroke';
+
   // graticule
-  svg.append('path').datum(d3.geoGraticule().step([10,10])())
-     .attr('d',path).attr('fill','none').attr('stroke','#2B3E40').attr('stroke-width',.7);
+  worldG.append('path').datum(d3.geoGraticule().step([10,10])())
+     .attr('d',path).attr('fill','none').attr('stroke','#2B3E40').attr('stroke-width',.7)
+     .attr('vector-effect', nonScaling);
 
   // land
-  svg.append('path').datum(land).attr('d',path).attr('fill','#3A5255').attr('stroke','none');
-  svg.append('path').datum(borders).attr('d',path).attr('fill','none').attr('stroke','#4B686C').attr('stroke-width',.8);
-  svg.append('path').datum(land).attr('d',path).attr('fill','none').attr('stroke','#587B7F').attr('stroke-width',1);
+  worldG.append('path').datum(land).attr('d',path).attr('fill','#3A5255').attr('stroke','none');
+  worldG.append('path').datum(borders).attr('d',path).attr('fill','none').attr('stroke','#4B686C').attr('stroke-width',.8)
+     .attr('vector-effect', nonScaling);
+  worldG.append('path').datum(land).attr('d',path).attr('fill','none').attr('stroke','#587B7F').attr('stroke-width',1)
+     .attr('vector-effect', nonScaling);
 
-  if (LIVE) { drawLiveVessel(proj); return; }
+  if (!MINI) {
+    zoomBehavior = d3.zoom()
+      .scaleExtent([1, 24])
+      .translateExtent([[-W * 0.3, -H * 0.5], [W * 1.3, H * 1.5]])
+      .on('zoom', (event) => {
+        lastTransform = event.transform;
+        worldG.attr('transform', lastTransform);
+        placeMarkers();
+      });
+    svg.attr('class', 'pannable').call(zoomBehavior).call(zoomBehavior.transform, lastTransform);
+    wireZoomButtons();
+  }
+
+  if (LIVE) { drawLiveVessel(proj, path, worldG, nonScaling); return; }
 
   const line = lineFor(proj);
 
   // sailed
-  svg.append('path').attr('d',line(SAILED.concat([[VESSEL.lon,VESSEL.lat]])))
+  worldG.append('path').attr('d',line(SAILED.concat([[VESSEL.lon,VESSEL.lat]])))
      .attr('fill','none').attr('stroke','#709FA2').attr('stroke-width',MINI?1.6:2.2)
-     .attr('stroke-linecap','round').attr('filter','url(#glow)').attr('opacity',.95);
+     .attr('stroke-linecap','round').attr('filter','url(#glow)').attr('opacity',.95)
+     .attr('vector-effect', nonScaling);
   // ahead
-  svg.append('path').attr('d',line([[VESSEL.lon,VESSEL.lat]].concat(AHEAD)))
+  worldG.append('path').attr('d',line([[VESSEL.lon,VESSEL.lat]].concat(AHEAD)))
      .attr('fill','none').attr('stroke','#4B686C').attr('stroke-width',MINI?1.4:1.8)
      .attr('stroke-dasharray','2 6').attr('stroke-linecap','round')
+     .attr('vector-effect', nonScaling)
      .style('animation','march 1.1s linear infinite');
   // rail
-  svg.append('path').attr('d',line(RAIL))
+  worldG.append('path').attr('d',line(RAIL))
      .attr('fill','none').attr('stroke','#C4851A').attr('stroke-width',MINI?1.2:1.6)
-     .attr('stroke-dasharray','7 4').attr('opacity',.55);
+     .attr('stroke-dasharray','7 4').attr('opacity',.55)
+     .attr('vector-effect', nonScaling);
 
   // ports
-  const g = svg.append('g');
   PORTS.forEach(p => {
-    const [x,y] = proj([p.lon,p.lat]);
     const col = p.inland ? '#C4851A' : (p.done ? '#709FA2' : '#F0F4F4');
-    const node = g.append('g').attr('transform',`translate(${x},${y})`);
-    node.append('circle').attr('r',MINI?7:10).attr('fill','#1E2D2F').attr('opacity',.85);
-    if (p.inland) {
-      node.append('rect').attr('x',-3.5).attr('y',-3.5).attr('width',7).attr('height',7)
-          .attr('fill','#1E2D2F').attr('stroke',col).attr('stroke-width',2).attr('transform','rotate(45)');
-    } else {
-      node.append('circle').attr('r',MINI?3.2:4.2).attr('fill',p.done?col:'#1E2D2F').attr('stroke',col).attr('stroke-width',2);
-    }
-    if (!MINI) {
-      const flip = p.code === 'CNSHA' || p.code === 'INTKD';
-      const lg = node.append('g').attr('transform',`translate(${flip?14:-14},0)`).attr('text-anchor',flip?'start':'end');
-      lg.append('text').attr('class','lbl-name').attr('y',-2).text(p.name);
-      lg.append('text').attr('class','lbl-sm').attr('y',11).text(p.code + '  ·  ' + p.role);
-    } else if (p.code === 'CNSHA' || p.code === 'INNSA') {
-      node.append('text').attr('class','lbl').attr('y',p.code==='CNSHA'?-11:18)
-          .attr('text-anchor','middle').text(p.code);
-    }
+    addMarker(proj, p.lon, p.lat, node => {
+      node.append('circle').attr('r',MINI?7:10).attr('fill','#1E2D2F').attr('opacity',.85);
+      if (p.inland) {
+        node.append('rect').attr('x',-3.5).attr('y',-3.5).attr('width',7).attr('height',7)
+            .attr('fill','#1E2D2F').attr('stroke',col).attr('stroke-width',2).attr('transform','rotate(45)');
+      } else {
+        node.append('circle').attr('r',MINI?3.2:4.2).attr('fill',p.done?col:'#1E2D2F').attr('stroke',col).attr('stroke-width',2);
+      }
+      if (!MINI) {
+        const flip = p.code === 'CNSHA' || p.code === 'INTKD';
+        const lg = node.append('g').attr('transform',`translate(${flip?14:-14},0)`).attr('text-anchor',flip?'start':'end');
+        lg.append('text').attr('class','lbl-name').attr('y',-2).text(p.name);
+        lg.append('text').attr('class','lbl-sm').attr('y',11).text(p.code + '  ·  ' + p.role);
+      } else if (p.code === 'CNSHA' || p.code === 'INNSA') {
+        node.append('text').attr('class','lbl').attr('y',p.code==='CNSHA'?-11:18)
+            .attr('text-anchor','middle').text(p.code);
+      }
+    });
   });
 
   // vessel
-  const [vx,vy] = proj([VESSEL.lon,VESSEL.lat]);
-  const v = svg.append('g').attr('transform',`translate(${vx},${vy})`);
-  v.append('circle').attr('r',7).attr('fill','none').attr('stroke','#F2BD7A').attr('stroke-width',1.4)
-   .style('animation','ping 2.4s ease-out infinite');
-  v.append('circle').attr('r',MINI?9:12).attr('fill','#F2BD7A').attr('opacity',.14);
-  v.append('path').attr('d','M0,-8 L5.4,7 L0,4 L-5.4,7 Z').attr('fill','#F2BD7A')
-   .attr('transform',`rotate(${VESSEL.heading}) scale(${MINI?.8:1})`).attr('filter','url(#glow)');
+  addMarker(proj, VESSEL.lon, VESSEL.lat, v => {
+    v.append('circle').attr('r',7).attr('fill','none').attr('stroke','#F2BD7A').attr('stroke-width',1.4)
+     .style('animation','ping 2.4s ease-out infinite');
+    v.append('circle').attr('r',MINI?9:12).attr('fill','#F2BD7A').attr('opacity',.14);
+    v.append('path').attr('d','M0,-8 L5.4,7 L0,4 L-5.4,7 Z').attr('fill','#F2BD7A')
+     .attr('transform',`rotate(${VESSEL.heading}) scale(${MINI?.8:1})`).attr('filter','url(#glow)');
 
-  if (!MINI) {
-    const card = svg.append('g').attr('transform',`translate(${vx+20},${vy-6})`);
-    card.append('rect').attr('width',176).attr('height',48).attr('rx',6)
-        .attr('fill','#2B3E40').attr('stroke','#587B7F').attr('stroke-width',1);
-    card.append('text').attr('class','lbl-name').attr('x',11).attr('y',19).text('MSC SEATTLE · 311W');
-    card.append('text').attr('class','lbl-sm').attr('x',11).attr('y',34).text('14.2 kn  ·  091°  ·  1,120 nm to go');
-  }
+    if (!MINI) {
+      const card = v.append('g').attr('transform','translate(20,-6)');
+      card.append('rect').attr('width',176).attr('height',48).attr('rx',6)
+          .attr('fill','#2B3E40').attr('stroke','#587B7F').attr('stroke-width',1);
+      card.append('text').attr('class','lbl-name').attr('x',11).attr('y',19).text('MSC SEATTLE · 311W');
+      card.append('text').attr('class','lbl-sm').attr('x',11).attr('y',34).text('14.2 kn  ·  091°  ·  1,120 nm to go');
+    }
+  });
 
   // legend
   if (!MINI) {
@@ -202,84 +278,110 @@ function draw(land, borders) {
   }
 }
 
+function wireZoomButtons() {
+  const inBtn = document.getElementById('zoomIn');
+  const outBtn = document.getElementById('zoomOut');
+  const resetBtn = document.getElementById('zoomReset');
+  inBtn.onclick = () => svg.transition().duration(200).call(zoomBehavior.scaleBy, 1.6);
+  outBtn.onclick = () => svg.transition().duration(200).call(zoomBehavior.scaleBy, 1 / 1.6);
+  resetBtn.onclick = () => svg.transition().duration(300).call(zoomBehavior.transform, d3.zoomIdentity);
+}
+
 // Renders one real, API-sourced vessel position, plus whatever real
 // resolved context is available around it (named origin/destination ports,
-// nearby charted places) — no invented route, no invented ports. `proj` is
-// already fit to every known real point by draw().
-function drawLiveVessel(proj) {
-  // Route: origin -> vessel is real (the container has left; it happened),
-  // vessel -> destination is a DIRECT line between two known points, NOT the
-  // vessel's actual recorded track — the API gives no historical waypoints,
-  // only current position. Styled distinctly from the demo's "Sailed" line
-  // for the same reason, and called out explicitly in the legend below.
-  if (!MINI && LIVE.origin) {
+// nearby charted places) — no invented ports. `proj` is already fit to the
+// full world (or, in MINI mode, to every known real point).
+function drawLiveVessel(proj, path, worldG, nonScaling) {
+  if (MINI && LIVE.origin) {
+    // Small inset: skip the sea-route lookup (extra network round trip isn't
+    // worth it for a 186px preview) — a direct line is close enough at that
+    // scale, and is labeled as such in the app's own copy around the inset.
     const line = lineFor(proj);
     svg.append('path').attr('d', line([[LIVE.origin.lon, LIVE.origin.lat], [LIVE.lon, LIVE.lat]]))
        .attr('fill', 'none').attr('stroke', '#709FA2').attr('stroke-width', 2.2)
        .attr('stroke-linecap', 'round').attr('filter', 'url(#glow)').attr('opacity', .95);
   }
-  if (!MINI && LIVE.dest) {
-    const line = lineFor(proj);
-    svg.append('path').attr('d', line([[LIVE.lon, LIVE.lat], [LIVE.dest.lon, LIVE.dest.lat]]))
-       .attr('fill', 'none').attr('stroke', '#4B686C').attr('stroke-width', 1.8)
-       .attr('stroke-dasharray', '2 6').attr('stroke-linecap', 'round')
-       .style('animation', 'march 1.1s linear infinite');
-  }
 
   function drawPort(place, reached) {
-    const [x, y] = proj([place.lon, place.lat]);
     const col = reached ? '#709FA2' : '#F0F4F4';
-    const node = svg.append('g').attr('transform', `translate(${x},${y})`);
-    node.append('circle').attr('r', 10).attr('fill', '#1E2D2F').attr('opacity', .85);
-    node.append('circle').attr('r', 4.2).attr('fill', reached ? col : '#1E2D2F').attr('stroke', col).attr('stroke-width', 2);
-    const flip = x > W * 0.65;
-    const lg = node.append('g').attr('transform', `translate(${flip ? 14 : -14},0)`).attr('text-anchor', flip ? 'start' : 'end');
-    lg.append('text').attr('class', 'lbl-name').attr('y', -2).text(place.name);
-    if (place.code) lg.append('text').attr('class', 'lbl-sm').attr('y', 11).text(place.code);
+    addMarker(proj, place.lon, place.lat, node => {
+      node.append('circle').attr('r', 10).attr('fill', '#1E2D2F').attr('opacity', .85);
+      node.append('circle').attr('r', 4.2).attr('fill', reached ? col : '#1E2D2F').attr('stroke', col).attr('stroke-width', 2);
+      const [x] = proj([place.lon, place.lat]);
+      const flip = x > W * 0.65;
+      const lg = node.append('g').attr('transform', `translate(${flip ? 14 : -14},0)`).attr('text-anchor', flip ? 'start' : 'end');
+      lg.append('text').attr('class', 'lbl-name').attr('y', -2).text(place.name);
+      if (place.code) lg.append('text').attr('class', 'lbl-sm').attr('y', 11).text(place.code);
+    });
   }
   if (!MINI && LIVE.origin) drawPort(LIVE.origin, true);
   if (!MINI && LIVE.dest) drawPort(LIVE.dest, false);
 
   if (!MINI && LIVE.places.length) {
-    const pg = svg.append('g');
     LIVE.places.forEach(p => {
-      const [px, py] = proj([p.lon, p.lat]);
-      const node = pg.append('g').attr('transform', `translate(${px},${py})`);
-      node.append('circle').attr('r', 9).attr('fill', '#1E2D2F').attr('opacity', .85);
-      node.append('circle').attr('r', 3.5).attr('fill', '#1E2D2F').attr('stroke', '#709FA2').attr('stroke-width', 1.6);
-      const flip = px > W * 0.7;
-      const lg = node.append('g').attr('transform', `translate(${flip ? -12 : 12},0)`).attr('text-anchor', flip ? 'end' : 'start');
-      lg.append('text').attr('class', 'lbl-sm').attr('y', 4).style('fill', '#99C3C3').text(p.name);
+      addMarker(proj, p.lon, p.lat, node => {
+        node.append('circle').attr('r', 9).attr('fill', '#1E2D2F').attr('opacity', .85);
+        node.append('circle').attr('r', 3.5).attr('fill', '#1E2D2F').attr('stroke', '#709FA2').attr('stroke-width', 1.6);
+        const [px] = proj([p.lon, p.lat]);
+        const flip = px > W * 0.7;
+        const lg = node.append('g').attr('transform', `translate(${flip ? -12 : 12},0)`).attr('text-anchor', flip ? 'end' : 'start');
+        lg.append('text').attr('class', 'lbl-sm').attr('y', 4).style('fill', '#99C3C3').text(p.name);
+      });
     });
   }
 
-  const [vx, vy] = proj([LIVE.lon, LIVE.lat]);
-  const v = svg.append('g').attr('transform', `translate(${vx},${vy})`);
-  v.append('circle').attr('r', 7).attr('fill', 'none').attr('stroke', '#F2BD7A').attr('stroke-width', 1.4)
-    .style('animation', 'ping 2.4s ease-out infinite');
-  v.append('circle').attr('r', MINI ? 9 : 12).attr('fill', '#F2BD7A').attr('opacity', .14);
-  v.append('path').attr('d', 'M0,-8 L5.4,7 L0,4 L-5.4,7 Z').attr('fill', '#F2BD7A')
-    .attr('transform', `rotate(${LIVE.heading}) scale(${MINI ? .8 : 1})`).attr('filter', 'url(#glow)');
+  // Point the vessel icon at where it's actually headed on THIS map, not
+  // just whatever compass heading AIS last reported: if the destination is
+  // known, aim at it (refined below, once the real sea route is computed,
+  // to follow the route's initial bearing instead of a straight line) —
+  // AIS heading is only the fallback when there's no destination to aim at.
+  let vesselIconSel = null;
+  const iconScale = MINI ? .8 : 1;
+  const initialHeading = LIVE.dest ? bearingScreen(proj, [LIVE.lon, LIVE.lat], [LIVE.dest.lon, LIVE.dest.lat]) : LIVE.heading;
+
+  addMarker(proj, LIVE.lon, LIVE.lat, v => {
+    v.append('circle').attr('r', 7).attr('fill', 'none').attr('stroke', '#F2BD7A').attr('stroke-width', 1.4)
+      .style('animation', 'ping 2.4s ease-out infinite');
+    v.append('circle').attr('r', MINI ? 9 : 12).attr('fill', '#F2BD7A').attr('opacity', .14);
+    vesselIconSel = v.append('path').attr('d', 'M0,-8 L5.4,7 L0,4 L-5.4,7 Z').attr('fill', '#F2BD7A')
+      .attr('transform', `rotate(${initialHeading}) scale(${iconScale})`).attr('filter', 'url(#glow)');
+
+    if (MINI) return;
+
+    const facts = [];
+    if (LIVE.speed) facts.push(LIVE.speed + ' kn');
+    if (LIVE.course) facts.push(LIVE.course + '°');
+    if (LIVE.destination) facts.push('→ ' + LIVE.destination);
+    const line2 = facts.length ? facts.join('  ·  ') : 'no speed/course reported';
+
+    const [vx] = proj([LIVE.lon, LIVE.lat]);
+    const flip = vx > W * 0.6;
+    const card = v.append('g').attr('transform', `translate(${flip ? -20 - 190 : 20},-6)`);
+    card.append('rect').attr('width', 190).attr('height', LIVE.eta ? 64 : 48).attr('rx', 6)
+        .attr('fill', '#2B3E40').attr('stroke', '#587B7F').attr('stroke-width', 1);
+    card.append('text').attr('class', 'lbl-name').attr('x', 11).attr('y', 19).text(LIVE.name);
+    card.append('text').attr('class', 'lbl-sm').attr('x', 11).attr('y', 34).text(line2);
+    if (LIVE.eta) card.append('text').attr('class', 'lbl-sm').attr('x', 11).attr('y', 49).text('ETA ' + LIVE.eta);
+  });
+
+  if (!MINI && (LIVE.origin || LIVE.dest)) {
+    drawFullRoutes(proj, path, worldG, nonScaling, (fromPt, toPt) => {
+      // Refine the icon to the route's actual initial bearing once it's
+      // known, rather than the straight-line guess set above — e.g. a route
+      // leaving a river mouth heads out to sea first, not straight at the
+      // destination.
+      if (!vesselIconSel) return;
+      const angle = bearingScreen(proj, fromPt, toPt);
+      vesselIconSel.attr('transform', `rotate(${angle}) scale(${iconScale})`);
+    });
+  }
 
   if (MINI) return;
 
-  const facts = [];
-  if (LIVE.speed) facts.push(LIVE.speed + ' kn');
-  if (LIVE.course) facts.push(LIVE.course + '°');
-  if (LIVE.destination) facts.push('→ ' + LIVE.destination);
-  const line2 = facts.length ? facts.join('  ·  ') : 'no speed/course reported';
-
-  const flip = vx > W * 0.6;
-  const cardX = flip ? vx - 20 - 190 : vx + 20;
-  const card = svg.append('g').attr('transform', `translate(${cardX},${vy - 6})`);
-  card.append('rect').attr('width', 190).attr('height', LIVE.eta ? 64 : 48).attr('rx', 6)
-      .attr('fill', '#2B3E40').attr('stroke', '#587B7F').attr('stroke-width', 1);
-  card.append('text').attr('class', 'lbl-name').attr('x', 11).attr('y', 19).text(LIVE.name);
-  card.append('text').attr('class', 'lbl-sm').attr('x', 11).attr('y', 34).text(line2);
-  if (LIVE.eta) card.append('text').attr('class', 'lbl-sm').attr('x', 11).attr('y', 49).text('ETA ' + LIVE.eta);
-
   // Next milestone: real destination + real ETA from the vessel's own AIS
   // broadcast, not a hardcoded value like the demo's version of this card.
+  // Fixed to the top-right corner of the viewport — informational HUD, not
+  // tied to a map coordinate, so it doesn't move on zoom/pan.
   if (LIVE.dest && LIVE.eta) {
     const etaDate = new Date(LIVE.eta);
     const rel = isNaN(etaDate.getTime()) ? '' : formatRelative(etaDate);
@@ -299,19 +401,115 @@ function drawLiveVessel(proj) {
        ? LIVE.places.length + ' charted place' + (LIVE.places.length === 1 ? '' : 's') + ' within 50km'
        : 'nothing charted within 50km');
 
-  // Legend — deliberately distinguishes the one real recorded segment
-  // (origin -> vessel, from AIS + the container record) from the one
-  // approximate segment (vessel -> destination, a direct line: the API
-  // gives no future waypoints, only where the vessel is right now).
-  const lg = svg.append('g').attr('transform', `translate(24,${H - 56})`);
-  const items = [];
-  if (LIVE.origin) items.push(['#709FA2', 'Traveled (from AIS + carrier data)']);
-  if (LIVE.dest) items.push(['#4B686C', 'Direct to destination — not the actual route']);
-  items.forEach((it, i) => {
+  drawRouteLegend();
+}
+
+let routeLegendItems = [];
+function drawRouteLegend() {
+  svg.selectAll('.route-legend').remove();
+  const lg = svg.append('g').attr('class', 'route-legend').attr('transform', `translate(24,${H - 56})`);
+  routeLegendItems.forEach((it, i) => {
     const row = lg.append('g').attr('transform', `translate(0,${i * 17})`);
     row.append('rect').attr('width', 16).attr('height', 2).attr('y', -2).attr('rx', 1).attr('fill', it[0]);
     row.append('text').attr('class', 'lbl-sm').attr('x', 24).attr('y', 2).text(it[1]);
   });
+}
+
+// Marnet global shipping-lane network (from the searoute-js project's
+// dataset) + a plain Dijkstra path finder over it — loaded once and reused
+// for both legs. We snap endpoints to the network ourselves (nearest vertex
+// by simple planar distance in degrees; good enough since the network is
+// densified and open ocean is nowhere near a pole) rather than using
+// searoute-js's own `searoute()` function: its published CDN bundle pulls
+// in a `@turf/rhumb-distance` build that throws ("F is not a function") in
+// jsdelivr's dependency resolution — geojson-path-finder alone has no such
+// issue.
+let routerPromise = null;
+function loadRouter() {
+  if (!routerPromise) {
+    routerPromise = Promise.all([
+      import('https://cdn.jsdelivr.net/npm/geojson-path-finder@2.1.0/+esm'),
+      fetch('https://cdn.jsdelivr.net/npm/searoute-js@0.1.0/data/marnet_densified.json').then(r => r.json()),
+    ]).then(([mod, marnet]) => {
+      const PathFinder = mod.default;
+      const finder = new PathFinder(marnet);
+      const verts = [];
+      marnet.features.forEach(f => f.geometry.coordinates.forEach(c => verts.push(c)));
+      function nearestVertex(lon, lat) {
+        let best = null, bestD = Infinity;
+        for (const v of verts) {
+          const dx = v[0] - lon, dy = v[1] - lat;
+          const d = dx * dx + dy * dy;
+          if (d < bestD) { bestD = d; best = v; }
+        }
+        return best;
+      }
+      return { finder, nearestVertex };
+    });
+  }
+  return routerPromise;
+}
+
+// Draws the real route the container is actually taking, following global
+// shipping lanes rather than a straight line cutting across land — the gap
+// this whole rewrite exists to close. origin -> vessel is the leg already
+// sailed (AIS + carrier data pins the endpoints); vessel -> dest is the
+// estimated remaining leg along the same lane network, since the API only
+// ever gives a current position, never future waypoints.
+async function drawFullRoutes(proj, path, worldG, nonScaling, onAheadDirection) {
+  const segments = [];
+  if (LIVE.origin) segments.push({ from: LIVE.origin, to: { lon: LIVE.lon, lat: LIVE.lat }, color: '#709FA2', width: 2.2, dash: null, label: 'Traveled — sea route (est.)', isAhead: false });
+  if (LIVE.dest) segments.push({ from: { lon: LIVE.lon, lat: LIVE.lat }, to: LIVE.dest, color: '#4B686C', width: 1.8, dash: '2 6', label: 'Ahead — sea route to destination (est.)', isAhead: true });
+  if (!segments.length) return;
+
+  let router = null;
+  try {
+    router = await loadRouter();
+  } catch (e) {
+    router = null;
+  }
+
+  segments.forEach(seg => {
+    let d = null;
+    let routeCoords = null;
+    if (router) {
+      try {
+        const originV = router.nearestVertex(seg.from.lon, seg.from.lat);
+        const destV = router.nearestVertex(seg.to.lon, seg.to.lat);
+        const result = router.finder.findPath(
+          { type: 'Feature', geometry: { type: 'Point', coordinates: originV } },
+          { type: 'Feature', geometry: { type: 'Point', coordinates: destV } },
+        );
+        if (result) {
+          d = path({ type: 'Feature', geometry: { type: 'LineString', coordinates: result.path } });
+          routeCoords = result.path;
+        }
+      } catch (e) {
+        d = null;
+      }
+    }
+    if (!d) {
+      // No sea lane found near one of the endpoints (e.g. an inland port) —
+      // fall back to a direct line rather than showing nothing.
+      d = lineFor(proj)([[seg.from.lon, seg.from.lat], [seg.to.lon, seg.to.lat]]);
+    }
+    // The vessel icon points along this leg's initial bearing once it's
+    // known — the real route's first hop when found, the straight line
+    // otherwise (already set as the icon's fallback before this resolved).
+    if (seg.isAhead && onAheadDirection) {
+      const [fromPt, toPt] = routeCoords && routeCoords.length >= 2
+        ? [routeCoords[0], routeCoords[1]]
+        : [[seg.from.lon, seg.from.lat], [seg.to.lon, seg.to.lat]];
+      onAheadDirection(fromPt, toPt);
+    }
+    const p = worldG.append('path').attr('d', d)
+      .attr('fill', 'none').attr('stroke', seg.color).attr('stroke-width', seg.width)
+      .attr('stroke-linecap', 'round').attr('opacity', .95).attr('vector-effect', nonScaling);
+    if (seg.dash) p.attr('stroke-dasharray', seg.dash).style('animation', 'march 1.1s linear infinite');
+    else p.attr('filter', 'url(#glow)');
+    routeLegendItems.push([seg.color, seg.label]);
+  });
+  drawRouteLegend();
 }
 
 function fmtEtaDate(d) {
@@ -330,8 +528,9 @@ function formatRelative(d) {
 d3.json('https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-110m.json').then(topo => {
   const land = topojson.feature(topo, topo.objects.countries);
   const borders = topojson.mesh(topo, topo.objects.countries, (a,b) => a !== b);
+  routeLegendItems = [];
   draw(land, borders);
-  let t; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => draw(land, borders), 120); });
+  let t; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { routeLegendItems = []; draw(land, borders); }, 120); });
 }).catch(e => {
   document.body.insertAdjacentHTML('beforeend',
     '<div style="position:absolute;inset:0;display:grid;place-items:center;font:500 12px \'IBM Plex Mono\',monospace;color:#587B7F">chart data unavailable</div>');

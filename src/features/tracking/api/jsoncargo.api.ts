@@ -178,12 +178,17 @@ export async function findNearbyPorts(
   }
 }
 
-/** Container endpoint names arrive as "City, XX" (e.g. "Aliaga, TR") but
- * Port Finder's name search wants the bare port/city name — confirmed
- * against the real API: searching "Aliaga, TR" as one string finds nothing,
- * "Aliaga" finds exactly the one real port. */
+/** Container endpoint names arrive in two shapes — "City, XX" from
+ * shipped-from/to (e.g. "Aliaga, TR") and "PORT NAME (XX)" from loading/
+ * discharging port (e.g. "MUNDRA (IN)") — but Port Finder's name search
+ * wants the bare port/city name in either case: confirmed against the real
+ * API, searching "Aliaga, TR" or "MUNDRA (IN)" as one string finds nothing,
+ * "Aliaga" / "MUNDRA" finds exactly the one real port. */
 export function cleanPortSearchName(rawName: string): string {
-  return rawName.split(',')[0]!.trim();
+  return rawName
+    .split(',')[0]!
+    .replace(/\s*\([^)]*\)\s*$/, '')
+    .trim();
 }
 
 /** Resolves a port's real coordinates by name, for drawing the origin/
