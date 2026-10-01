@@ -26,7 +26,6 @@ function renderAt(entry: InitialEntry): void {
       <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path="/live/:shippingLine/:no" element={<LiveDetailPage />} />
-          <Route path="/bol/:shippingLine/:bl" element={<div>bill of lading list screen</div>} />
           <Route path="/shipments" element={<div>shipments screen</div>} />
           <Route path="/" element={<div>track screen</div>} />
         </Routes>
@@ -148,33 +147,18 @@ describe('LiveDetailPage', () => {
     expect(screen.getByText(/No vessel reported for this container yet/)).toBeInTheDocument();
   });
 
-  it('shows the bill of lading is not reported, rather than silently hiding the field, when the carrier omits it', async () => {
-    server.use(
-      http.get('http://localhost:3000/jsoncargo-api/api/v1/containers/:no/', () =>
-        HttpResponse.json({ data: { container_status: 'Container Arrival' } }),
-      ),
-    );
-
-    renderAt('/live/MAERSK/MRKU1234567');
-
-    expect(await screen.findByText('Container Arrival')).toBeInTheDocument();
-    expect(screen.getByText('Not reported by MAERSK for this container')).toBeInTheDocument();
-  });
-
-  it('links the bill of lading to its container list when the carrier does report one', async () => {
+  it('does not show a bill of lading field, even when the carrier reports one', async () => {
     server.use(
       http.get('http://localhost:3000/jsoncargo-api/api/v1/containers/:no/', () =>
         HttpResponse.json({ data: { container_status: 'On water', bill_of_lading: 'MEDUSH1240977' } }),
       ),
     );
 
-    const user = userEvent.setup();
     renderAt('/live/MSC/MSCU7314020');
 
-    const bolLink = await screen.findByText('MEDUSH1240977');
-    await user.click(bolLink);
-
-    expect(await screen.findByText('bill of lading list screen')).toBeInTheDocument();
+    expect(await screen.findByText('On water')).toBeInTheDocument();
+    expect(screen.queryByText('Bill of lading')).not.toBeInTheDocument();
+    expect(screen.queryByText('MEDUSH1240977')).not.toBeInTheDocument();
   });
 
   it('goes back to Track by default', async () => {

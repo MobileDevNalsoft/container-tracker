@@ -220,35 +220,6 @@ export function LiveDetailPage(): React.ReactElement {
               Reported by {shippingLine ? shippingLineLabel(shippingLine) : 'carrier'}
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: '14px 24px' }}>
-              {/* Rendered unconditionally, unlike the fields below — the rest
-                  legitimately vary with shipment stage (no discharging port
-                  before discharge, say), so hiding an absent one is correct.
-                  A bill of lading has no such stage-dependence: every ocean
-                  shipment has one, so a missing value here means the carrier
-                  didn't report it for THIS container, not that hiding it is
-                  the right default — showing that explicitly instead of
-                  silently omitting the row is what "unable to see bill of
-                  lading" turned out to mean the first time. */}
-              <div>
-                <div style={FIELD_LABEL_STYLE}>Bill of lading</div>
-                {data.billOfLading ? (
-                  <button
-                    onClick={() => {
-                      navigate(AppRoutes.billOfLading(shippingLine!, data.billOfLading!));
-                    }}
-                    style={{ ...FIELD_VALUE_STYLE, border: 0, background: 'transparent', padding: 0, color: '#4B686C', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
-                  >
-                    {data.billOfLading}
-                    <svg width="11" height="11" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M8 5l5 5-5 5" />
-                    </svg>
-                  </button>
-                ) : (
-                  <div style={{ ...FIELD_VALUE_STYLE, color: '#94A3B8', fontStyle: 'italic' }}>
-                    Not reported by {shippingLine ? shippingLineLabel(shippingLine) : 'the carrier'} for this container
-                  </div>
-                )}
-              </div>
               {fields
                 .filter((f) => f.v)
                 .map((f) => (
