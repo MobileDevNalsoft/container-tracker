@@ -80,6 +80,13 @@ const LIVE = Number.isFinite(liveLat) && Number.isFinite(liveLon)
       // itself only ever gives port NAMES, never coordinates.
       origin: parsePlace('origin'),
       dest: parsePlace('dest'),
+      // A container that is OFF the ship (discharged, at a terminal): the point
+      // is where the container is, its voyage is done, and there is no vessel
+      // heading/speed or "next milestone" to show.
+      atPort: params.get('atPort') === '1',
+      status: params.get('status'),
+      statusTime: params.get('statusTime'),
+      locationName: params.get('locationName'),
     }
   : null;
 
@@ -369,7 +376,11 @@ function drawLiveVessel(proj, path, worldG, nonScaling) {
     });
   }
   if (!MINI && LIVE.origin) drawPort(LIVE.origin, true);
-  if (!MINI && LIVE.dest) drawPort(LIVE.dest, false);
+  // A container already at its destination is drawn as the container marker;
+  // a second port marker on top of it would only collide with it.
+  const atDest = LIVE.atPort && LIVE.dest
+    && Math.abs(LIVE.dest.lat - LIVE.lat) + Math.abs(LIVE.dest.lon - LIVE.lon) < 0.1;
+  if (!MINI && LIVE.dest && !atDest) drawPort(LIVE.dest, LIVE.atPort);
 
   if (!MINI && LIVE.places.length) {
     LIVE.places.forEach(p => {
@@ -396,24 +407,37 @@ function drawLiveVessel(proj, path, worldG, nonScaling) {
     v.append('circle').attr('r', 7).attr('fill', 'none').attr('stroke', '#F2BD7A').attr('stroke-width', 1.4)
       .style('animation', 'ping 2.4s ease-out infinite');
     v.append('circle').attr('r', MINI ? 9 : 12).attr('fill', '#F2BD7A').attr('opacity', .14);
-    vesselIconSel = v.append('path').attr('d', 'M0,-8 L5.4,7 L0,4 L-5.4,7 Z').attr('fill', '#F2BD7A')
-      .attr('transform', `rotate(${initialHeading}) scale(${iconScale})`).attr('filter', 'url(#glow)');
+    if (LIVE.atPort) {
+      // A box, not a heading arrow: the container is standing still at port.
+      v.append('rect').attr('x', -6.5).attr('y', -4.5).attr('width', 13).attr('height', 9).attr('rx', 1.5)
+        .attr('fill', '#F2BD7A').attr('filter', 'url(#glow)');
+    } else {
+      vesselIconSel = v.append('path').attr('d', 'M0,-8 L5.4,7 L0,4 L-5.4,7 Z').attr('fill', '#F2BD7A')
+        .attr('transform', `rotate(${initialHeading}) scale(${iconScale})`).attr('filter', 'url(#glow)');
+    }
 
     if (MINI) return;
 
-    const facts = [];
-    if (LIVE.speed) facts.push(LIVE.speed + ' kn');
-    if (LIVE.course) facts.push(LIVE.course + '°');
-    if (LIVE.destination) facts.push('→ ' + LIVE.destination);
-    const line2 = facts.length ? facts.join('  ·  ') : 'no speed/course reported';
+    let lines;
+    if (LIVE.atPort) {
+      lines = [LIVE.status || 'At port', 'at ' + (LIVE.locationName || (LIVE.dest && LIVE.dest.name) || 'port')];
+      if (LIVE.statusTime) lines.push(LIVE.statusTime);
+    } else {
+      const facts = [];
+      if (LIVE.speed) facts.push(LIVE.speed + ' kn');
+      if (LIVE.course) facts.push(LIVE.course + '°');
+      if (LIVE.destination) facts.push('→ ' + LIVE.destination);
+      lines = [facts.length ? facts.join('  ·  ') : 'no speed/course reported'];
+      if (LIVE.eta) lines.push('ETA ' + LIVE.eta);
+    }
 
+    const cardW = LIVE.atPort ? 230 : 190;
     const flip = screenX(proj, LIVE.lon, LIVE.lat) > W * 0.6;
-    const card = v.append('g').attr('transform', `translate(${flip ? -20 - 190 : 20},-6)`);
-    card.append('rect').attr('width', 190).attr('height', LIVE.eta ? 64 : 48).attr('rx', 6)
+    const card = v.append('g').attr('transform', `translate(${flip ? -20 - cardW : 20},-6)`);
+    card.append('rect').attr('width', cardW).attr('height', 34 + lines.length * 15).attr('rx', 6)
         .attr('fill', '#2B3E40').attr('stroke', '#587B7F').attr('stroke-width', 1);
     card.append('text').attr('class', 'lbl-name').attr('x', 11).attr('y', 19).text(LIVE.name);
-    card.append('text').attr('class', 'lbl-sm').attr('x', 11).attr('y', 34).text(line2);
-    if (LIVE.eta) card.append('text').attr('class', 'lbl-sm').attr('x', 11).attr('y', 49).text('ETA ' + LIVE.eta);
+    lines.forEach((t, i) => card.append('text').attr('class', 'lbl-sm').attr('x', 11).attr('y', 34 + i * 15).text(t));
   });
 
   if (!MINI && (LIVE.origin || LIVE.dest)) {
@@ -434,7 +458,14 @@ function drawLiveVessel(proj, path, worldG, nonScaling) {
   // broadcast, not a hardcoded value like the demo's version of this card.
   // Fixed to the top-right corner of the viewport — informational HUD, not
   // tied to a map coordinate, so it doesn't move on zoom/pan.
-  if (LIVE.dest && LIVE.eta) {
+  if (LIVE.atPort) {
+    // The voyage is over: show what last happened, not an "overdue" arrival.
+    const lm = svg.append('g').attr('transform', `translate(${W - 24},24)`).attr('text-anchor', 'end');
+    lm.append('text').attr('class', 'lbl').text('LATEST MILESTONE');
+    lm.append('text').attr('class', 'lbl-name').attr('y', 20).style('font-size', '13px').text(LIVE.status || 'At port');
+    lm.append('text').attr('class', 'lbl-sm').attr('y', 36).style('fill', '#F2BD7A')
+      .text('at ' + (LIVE.locationName || (LIVE.dest && LIVE.dest.name) || 'port') + (LIVE.statusTime ? '  ·  ' + LIVE.statusTime : ''));
+  } else if (LIVE.dest && LIVE.eta) {
     const etaDate = new Date(LIVE.eta);
     const rel = isNaN(etaDate.getTime()) ? '' : formatRelative(etaDate);
     const ms = svg.append('g').attr('transform', `translate(${W - 24},24)`).attr('text-anchor', 'end');
@@ -445,7 +476,7 @@ function drawLiveVessel(proj, path, worldG, nonScaling) {
   }
 
   const lbl = svg.append('g').attr('transform', `translate(24,24)`);
-  lbl.append('text').attr('class', 'lbl').text('LIVE POSITION · JSONCARGO');
+  lbl.append('text').attr('class', 'lbl').text(LIVE.atPort ? 'CONTAINER LOCATION · JSONCARGO' : 'LIVE POSITION · JSONCARGO');
   lbl.append('text').attr('class', 'lbl-sm').attr('y', 15)
      .text(LIVE.lat.toFixed(3) + '°, ' + LIVE.lon.toFixed(3) + '°');
   lbl.append('text').attr('class', 'lbl-sm').attr('y', 30)
@@ -511,7 +542,8 @@ function loadRouter() {
 async function drawFullRoutes(proj, path, worldG, nonScaling, onAheadDirection) {
   const segments = [];
   if (LIVE.origin) segments.push({ from: LIVE.origin, to: { lon: LIVE.lon, lat: LIVE.lat }, color: '#709FA2', width: 2.2, dash: null, label: 'Traveled — sea route (est.)', isAhead: false });
-  if (LIVE.dest) segments.push({ from: { lon: LIVE.lon, lat: LIVE.lat }, to: LIVE.dest, color: '#4B686C', width: 1.8, dash: '2 6', label: 'Ahead — sea route to destination (est.)', isAhead: true });
+  // At port there is nothing ahead: the whole route has been sailed.
+  if (LIVE.dest && !LIVE.atPort) segments.push({ from: { lon: LIVE.lon, lat: LIVE.lat }, to: LIVE.dest, color: '#4B686C', width: 1.8, dash: '2 6', label: 'Ahead — sea route to destination (est.)', isAhead: true });
   if (!segments.length) return;
   const gen = drawGen;
 

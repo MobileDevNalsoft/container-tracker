@@ -50,8 +50,8 @@ describe('LiveDetailPage', () => {
       http.get('http://localhost:3000/jsoncargo-api/api/v1/containers/:no/', () =>
         HttpResponse.json({
           data: {
-            container_status: 'Empty received at CY',
-            last_vessel_name: 'MSC ALIYA',
+            container_status: 'Loaded on vessel',
+            current_vessel_name: 'MSC ALIYA',
             loading_port: 'Aliaga, TR',
             discharging_port: 'Jeddah, SA',
           },
@@ -67,7 +67,7 @@ describe('LiveDetailPage', () => {
 
     renderAt('/live/MSC/BMOU2118524');
 
-    expect(await screen.findByText('Empty received at CY')).toBeInTheDocument();
+    expect(await screen.findByText('Loaded on vessel')).toBeInTheDocument();
     expect(screen.getByText('Aliaga, TR')).toBeInTheDocument();
 
     const iframe = await screen.findByTitle('Live vessel position');
@@ -83,7 +83,8 @@ describe('LiveDetailPage', () => {
         HttpResponse.json({
           data: {
             container_status: 'Vessel Departure',
-            last_vessel_name: 'CMA CGM CENDRILLON',
+            // Aboard (a CURRENT vessel) -- the map plots the ship's position.
+            current_vessel_name: 'CMA CGM CENDRILLON',
             loading_port: 'MUNDRA (IN)',
             discharging_port: 'JEDDAH (SA)',
             // Not a searchable sea port — an inland ICD Port Finder has no
@@ -132,6 +133,52 @@ describe('LiveDetailPage', () => {
     expect(src).toContain('originName=Mundra');
     expect(src).toContain('destLat=21.4858');
     expect(src).toContain('destName=Jeddah');
+  });
+
+  it('shows a discharged container at its last location, not where its last vessel has sailed on to', async () => {
+    // FFAU4917990 as JSONCargo really reported it: off the ship at Jeddah, no
+    // current vessel, while the last vessel was already off Oman.
+    let vesselLookups = 0;
+    server.use(
+      http.get('http://localhost:3000/jsoncargo-api/api/v1/containers/:no/', () =>
+        HttpResponse.json({
+          data: {
+            container_status: 'Discharged from Vessel',
+            loading_port: 'MUNDRA (IN)',
+            discharging_port: 'JEDDAH (SA)',
+            shipped_to: 'JEDDAH',
+            last_location: 'JEDDAH',
+            last_location_terminal: 'RED SEA GATEWAY TERMINAL',
+            timestamp_of_last_location: '2026-09-30 16:18',
+            last_vessel_name: 'CMA CGM CENDRILLON',
+            current_vessel_name: null,
+          },
+        }),
+      ),
+      http.get('http://localhost:3000/jsoncargo-api/api/v1/vessel/finder', () => {
+        vesselLookups++;
+        return HttpResponse.json({ data: [] });
+      }),
+      http.get('http://localhost:3000/jsoncargo-api/api/v1/port/find', ({ request }) => {
+        const name = new URL(request.url).searchParams.get('name');
+        if (name === 'MUNDRA') return HttpResponse.json({ data: [{ port_name: 'Mundra', lat: 22.74, lon: 69.7, unlocode: 'INMUN' }] });
+        if (name === 'JEDDAH') return HttpResponse.json({ data: [{ port_name: 'Jeddah', lat: 21.48, lon: 39.17, unlocode: 'SAJED' }] });
+        return HttpResponse.json({ data: [] });
+      }),
+    );
+
+    renderAt('/live/CMA_CGM/FFAU4917990');
+
+    const iframe = await screen.findByTitle('Container location');
+    const src = new URL(iframe.getAttribute('src') ?? '', 'http://localhost');
+    expect(src.searchParams.get('atPort')).toBe('1');
+    expect(src.searchParams.get('lat')).toBe('21.48');
+    expect(src.searchParams.get('lon')).toBe('39.17');
+    expect(src.searchParams.get('status')).toBe('Discharged from Vessel');
+    expect(src.searchParams.get('locationName')).toBe('JEDDAH · RED SEA GATEWAY TERMINAL');
+    expect(src.searchParams.get('statusTime')).toBe('2026-09-30 16:18');
+    expect(screen.queryByTitle('Live vessel position')).not.toBeInTheDocument();
+    expect(vesselLookups).toBe(0);
   });
 
   it('explains when the container has no vessel to plot', async () => {

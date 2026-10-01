@@ -12,8 +12,10 @@
 --      into its c_jsoncargo_api_key constant
 --   5. XX_OTM_START_D2D_TRACKING.sql
 --   6. ORDS_START_D2D_TRACKING.sql
---   Optional, for backfilling delivered shipments with mock events:
---   7. XX_OTM_MOCK_VOYAGE_EVENTS.sql      (run it via MOCK_VOYAGE_EXAMPLE.sql)
+--   Optional, for backfilling shipments with mock events:
+--   7. XX_OTM_PLACE_NAME.sql              (sea / nearest-place names)
+--   8. XX_OTM_MOCK_VOYAGE_EVENTS.sql      (run it via MOCK_VOYAGE_EXAMPLE.sql or
+--                                          MOCK_VOYAGE_MUNDRA_JEDDAH.sql)
 -- ============================================================================
 
 -- ---------------------------------------------------------------------------

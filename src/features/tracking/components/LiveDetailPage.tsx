@@ -6,7 +6,7 @@
 // (`/tracking/:id`): that page renders the sample dataset's invented
 // 17-milestone lifecycle, which has no equivalent here — this page shows
 // only what the live API actually returned.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router';
 import { AppRoutes, backLinkFrom } from '@/shared/navigation/routes';
 import { ApiError } from '@/shared/api/api-error';
@@ -38,10 +38,18 @@ function buildMapSrc(params: {
   places?: NearbyPort[];
   origin?: NearbyPort | null;
   dest?: NearbyPort | null;
+  /** The point is a container sitting at a port, not a vessel under way. */
+  atPort?: { status: string | null; locationName: string; at: string | null } | null;
 }): string {
   const q = new URLSearchParams();
   q.set('lat', String(params.lat));
   q.set('lon', String(params.lon));
+  if (params.atPort) {
+    q.set('atPort', '1');
+    if (params.atPort.status) q.set('status', params.atPort.status);
+    q.set('locationName', params.atPort.locationName);
+    if (params.atPort.at) q.set('statusTime', params.atPort.at);
+  }
   if (params.name) q.set('name', params.name);
   if (params.heading != null) q.set('heading', String(params.heading));
   if (params.speed != null) q.set('speed', String(params.speed));
@@ -133,10 +141,23 @@ export function LiveDetailPage(): React.ReactElement {
     trackingRequestedFor.current = key;
     startTrackingJob({ shipmentNbr: trackingShipmentNbr, containerNbr: no, shippingLine });
   }, [trackingShipmentNbr, data, isEmpty, shippingLine, no, startTrackingJob]);
-  const vesselName = useMemo(() => (data ? data.currentVessel || data.lastVessel : null), [data]);
-  const vesselQuery = useVesselPositionByName(vesselName, !!vesselName && !isEmpty);
+  // Only a CURRENT vessel's position is the container's. Once the box is off
+  // the ship JSONCargo keeps just the last vessel, which sails on without it —
+  // confirmed live: FFAU4917990 "Discharged from Vessel" at Jeddah while its
+  // last vessel, CMA CGM CENDRILLON, was already off Oman. Plotting that ship
+  // showed a delivered container as still at sea, with an overdue ETA.
+  const vesselName = data && !isEmpty ? data.currentVessel : null;
+  const vesselQuery = useVesselPositionByName(vesselName, !!vesselName);
   const resolvedPosition = vesselQuery.data?.position ?? null;
-  const portsQuery = useNearbyPorts(resolvedPosition?.lat ?? null, resolvedPosition?.lon ?? null, !!resolvedPosition);
+
+  // Not aboard: the container is where it was last reported — a port or
+  // terminal — so that is what the map shows.
+  const atPortName = data && !isEmpty && !data.currentVessel ? data.lastLocation : null;
+  const atPortQuery = usePortByName(atPortName, !!atPortName);
+  const atPortPlace = atPortName ? (atPortQuery.data ?? null) : null;
+
+  const mapPoint = resolvedPosition ?? atPortPlace;
+  const portsQuery = useNearbyPorts(mapPoint?.lat ?? null, mapPoint?.lon ?? null, !!mapPoint);
 
   // Container endpoint gives NAMES only ("Aliaga, TR"); resolve each to real
   // coordinates for the route line and port markers. `shippedFrom`/`shippedTo`
@@ -270,10 +291,44 @@ export function LiveDetailPage(): React.ReactElement {
           </div>
 
           <div style={{ background: '#1E2D2F', border: '1px solid #C3D5D6', borderRadius: '12px', overflow: 'hidden', height: '620px', display: 'flex', flexDirection: 'column' }}>
-            {!vesselName && (
+            {!vesselName && !atPortName && (
               <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px', textAlign: 'center', font: "500 13px 'Instrument Sans'", color: '#99C3C3' }}>
                 No vessel reported for this container yet — nothing to plot.
               </div>
+            )}
+            {atPortName && atPortQuery.isPending && (
+              <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', font: "500 13px 'Instrument Sans'", color: '#99C3C3' }}>
+                Locating {atPortName}…
+              </div>
+            )}
+            {atPortName && atPortQuery.isError && (
+              <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px', textAlign: 'center', font: "500 13px 'Instrument Sans'", color: '#F2BD7A' }}>
+                {atPortQuery.error instanceof ApiError ? atPortQuery.error.detail.message : 'Port lookup failed.'}
+              </div>
+            )}
+            {atPortName && atPortQuery.isSuccess && !atPortPlace && (
+              <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px', textAlign: 'center', font: "500 13px 'Instrument Sans'", color: '#99C3C3' }}>
+                Not aboard a vessel — last reported at {atPortName}, which couldn&apos;t be found on the map.
+              </div>
+            )}
+            {atPortPlace && data && (
+              <iframe
+                title="Container location"
+                src={buildMapSrc({
+                  lat: atPortPlace.lat,
+                  lon: atPortPlace.lon,
+                  name: pretty(no),
+                  places: portsQuery.data,
+                  origin: originQuery.data,
+                  dest: destQuery.data,
+                  atPort: {
+                    status: data.status,
+                    locationName: [data.lastLocation, data.lastLocationTerminal].filter(Boolean).join(' · '),
+                    at: data.lastLocationAt,
+                  },
+                })}
+                style={{ width: '100%', flex: 1, border: 0, display: 'block' }}
+              />
             )}
             {vesselName && vesselQuery.isPending && (
               <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', font: "500 13px 'Instrument Sans'", color: '#99C3C3' }}>

@@ -19,6 +19,9 @@ export interface LiveContainerSnapshot {
   atdOrigin: string | null;
   etaFinalDestination: string | null;
   lastLocation: string | null;
+  lastLocationTerminal: string | null;
+  /** When the container was reported at `lastLocation`, as JSONCargo writes it. */
+  lastLocationAt: string | null;
   nextLocation: string | null;
   currentVessel: string | null;
   currentVoyage: string | null;
@@ -55,6 +58,8 @@ export function toLiveSnapshot(containerNo: string, dto: JsonCargoContainerDto):
     atdOrigin: orNull(dto.atd_origin),
     etaFinalDestination: orNull(dto.eta_final_destination),
     lastLocation: orNull(dto.last_location),
+    lastLocationTerminal: orNull(dto.last_location_terminal),
+    lastLocationAt: orNull(dto.timestamp_of_last_location),
     nextLocation: orNull(dto.next_location),
     currentVessel: orNull(dto.current_vessel_name),
     currentVoyage: orNull(dto.current_voyage_number),

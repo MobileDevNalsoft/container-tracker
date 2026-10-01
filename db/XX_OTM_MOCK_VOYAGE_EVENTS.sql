@@ -1,9 +1,11 @@
 -- ============================================================================
 -- OBJECT   : XX_OTM_MOCK_VOYAGE_EVENTS
--- PURPOSE  : Backfills a completed (delivered) shipment with MOCK hourly
---            LIVE_TRACKING events, as if it had been tracked live: the vessel
---            moves along a real sea lane from ATD to ETA, so the shipment's
---            journey can be seen in OTM. Manual tool -- never scheduled.
+-- PURPOSE  : Backfills a shipment with MOCK hourly LIVE_TRACKING events, as
+--            if it had been tracked live: the vessel moves along a real sea lane
+--            from ATD to ETA, so the shipment's journey can be seen in OTM.
+--            Works for a completed voyage and for one still in progress (see
+--            IN-PROGRESS SHIPMENTS). Never posts an event in the future.
+--            Manual tool -- never scheduled.
 -- RUN IT   : see MOCK_VOYAGE_EXAMPLE.sql (dry run -> post a few -> full run).
 -- ----------------------------------------------------------------------------
 -- HOW THE TIMELINE IS MODELLED (to look like a real voyage, not a crawl)
@@ -35,10 +37,29 @@
 --   Each event is the standard LIVE_TRACKING payload (XX_OTM_LIVE_TRACKING_PAYLOAD)
 --   with its own historical event time; the position goes in "stops".
 --     attribute13 = ETA (p_end_time)      attribute14 = ATD (p_start_time)
---     attribute15 = the event's time      attribute16 = last port passed
+--     attribute15 = the event's time
+--     attribute16 = where the vessel is: the port when departing, in port or
+--                   arrived; otherwise the nearest named place or sea area
+--                   (XX_OTM_PLACE_NAME) -- "Off Okha, IN", "Arabian Sea",
+--                   "Bab-el-Mandeb Strait", "Red Sea" -- else "At sea"
 --     attribute17 = Departed / In transit / Arrived at transshipment port /
---                   At transshipment port / Waiting at anchorage / Arrived
+--                   At transshipment port / Waiting at anchorage /
+--                   p_arrival_status (default "Arrived")
 --     attribute18 = the vessel of the current (or last) leg
+--
+-- IN-PROGRESS SHIPMENTS
+--   p_until    the last moment to post events for (default: ETA). It is never
+--              later than now, so an in-progress shipment is only backfilled
+--              up to the present:
+--                * still at sea  -> the events stop at the vessel's position
+--                                   now; no arrival event
+--                * already past ETA but not completed -> the arrival event,
+--                  then one event per p_dwell_interval_hours at the
+--                  destination, all with p_arrival_status, up to p_until
+--   p_arrival_status  status of the arrival and every event after it, e.g.
+--              'Discharged from Vessel' (default 'Arrived')
+--   p_from     skip events at or before this time -- for topping up later
+--              without re-posting what an earlier run already sent
 --
 -- p_post: 'N' (default) is a dry run -- prints the plan and every event, posts
 --   nothing. 'Y' posts each event through XX_OTM_SEND_TRACKING_EVENT (logged to
@@ -58,7 +79,10 @@ CREATE OR REPLACE EDITIONABLE PROCEDURE XX_OTM_MOCK_VOYAGE_EVENTS (
    p_interval_hours       in number   default 1,
    p_dwell_interval_hours in number   default 1,
    p_post                 in varchar2 default 'N',
-   p_max_events           in number   default null
+   p_max_events           in number   default null,
+   p_until                in timestamp with time zone default null,
+   p_arrival_status       in varchar2 default 'Arrived',
+   p_from                 in timestamp with time zone default null
 ) as
    -- Created Date : 01-Oct-2026
    c_earth_nm  constant number := 3440.065;          -- mean Earth radius, nautical miles
@@ -88,6 +112,8 @@ CREATE OR REPLACE EDITIONABLE PROCEDURE XX_OTM_MOCK_VOYAGE_EVENTS (
    l_pt          json_array_t;
 
    l_total_h     number;
+   l_until_h     number;          -- last event hour (<= now)
+   l_from_h      number;          -- events at or before this hour are skipped
    l_total_nm    number := 0;
    l_speed       number;
    l_dwell_each  number := 0;
@@ -112,6 +138,7 @@ CREATE OR REPLACE EDITIONABLE PROCEDURE XX_OTM_MOCK_VOYAGE_EVENTS (
    l_ok          pls_integer := 0;
    l_failed      pls_integer := 0;
    l_done        boolean := false;
+   l_arrival_done boolean := false;
 
    function nm_between(a_lat number, a_lon number, b_lat number, b_lon number) return number is
       c_rad constant number := acos(-1) / 180;
@@ -179,6 +206,10 @@ CREATE OR REPLACE EDITIONABLE PROCEDURE XX_OTM_MOCK_VOYAGE_EVENTS (
       l_http    number;
       l_resp    clob;
    begin
+      -- Already posted by an earlier run (p_from).
+      if l_from_h is not null and p_h <= l_from_h then
+         return;
+      end if;
       if p_max_events is not null and l_count >= p_max_events then
          l_done := true;
          return;
@@ -221,7 +252,7 @@ CREATE OR REPLACE EDITIONABLE PROCEDURE XX_OTM_MOCK_VOYAGE_EVENTS (
    end emit;
 
    -- Status, last location and vessel for the hour just located.
-   procedure emit_current(p_h in number, p_is_last in boolean) is
+   procedure emit_current(p_h in number) is
       l_status   varchar2(100);
       l_location varchar2(200);
       l_vessel   varchar2(200);
@@ -231,12 +262,18 @@ CREATE OR REPLACE EDITIONABLE PROCEDURE XX_OTM_MOCK_VOYAGE_EVENTS (
          l_status   := 'Departed';
          l_location := p_origin_name;
          l_vessel   := l_legs(1).vessel;
-      elsif p_is_last then
-         l_status   := 'Arrived';
+      elsif p_h >= l_total_h then
+         -- the arrival itself and, for a shipment not yet completed, every
+         -- event after it at the destination
+         l_status   := p_arrival_status;
          l_location := l_legs(l_n).to_name;
-      elsif l_sailing then
-         l_status   := case when l_first then 'Departed' else 'In transit' end;
+         l_vessel   := l_legs(l_n).vessel;
+      elsif l_sailing and l_first then
+         l_status   := 'Departed';
          l_location := case when l_leg_no = 1 then p_origin_name else l_legs(l_leg_no - 1).to_name end;
+      elsif l_sailing then
+         l_status   := 'In transit';
+         l_location := nvl(xx_otm_place_name(l_lat, l_lon), 'At sea');
       elsif l_leg_no < l_n then
          l_status   := case when l_first then 'Arrived at transshipment port' else 'At transshipment port' end;
          l_location := l_legs(l_leg_no).to_name;
@@ -246,6 +283,23 @@ CREATE OR REPLACE EDITIONABLE PROCEDURE XX_OTM_MOCK_VOYAGE_EVENTS (
       end if;
       emit(p_h, l_status, l_location, l_vessel);
    end emit_current;
+
+   -- Locates an hour and works out whether it starts a new phase.
+   procedure step(p_h in number) is
+   begin
+      locate(p_h);
+      l_phase := l_leg_no * 2 + case when l_sailing then 1 else 0 end;
+      l_first := l_phase <> l_prev_phase;
+      l_prev_phase := l_phase;
+   end step;
+
+   -- The arrival at ETA, when it falls between two whole hours after ATD.
+   procedure emit_arrival is
+   begin
+      step(l_total_h);
+      emit_current(l_total_h);
+      l_arrival_done := true;
+   end emit_arrival;
 begin
    -- 1. Validate and parse the route.
    if p_post not in ('Y', 'N') then
@@ -256,6 +310,12 @@ begin
    end if;
    if nvl(p_speed_kn, 1) <= 0 or nvl(p_interval_hours, 0) < 1 or nvl(p_dwell_interval_hours, 0) < 1 then
       raise_application_error(-20203, 'p_speed_kn must be > 0 (or NULL to fit ATD -> ETA) and both intervals at least 1 hour.');
+   end if;
+   if p_start_time > systimestamp then
+      raise_application_error(-20207, 'p_start_time (ATD) is in the future -- there is nothing to backfill yet.');
+   end if;
+   if p_arrival_status is null then
+      raise_application_error(-20208, 'p_arrival_status cannot be empty.');
    end if;
 
    l_arr := json_array_t.parse(p_legs);
@@ -302,6 +362,14 @@ begin
    l_eta_text := to_char(p_end_time, 'YYYY-MM-DD HH24:MI');
    l_atd_text := to_char(p_start_time, 'YYYY-MM-DD HH24:MI');
 
+   -- Never past now: an event in the future would be a prediction, not tracking.
+   l_until_h := least(case when p_until is null then l_total_h else hours_between(p_start_time, p_until) end,
+                      hours_between(p_start_time, systimestamp));
+   if l_until_h < 0 then
+      raise_application_error(-20209, 'p_until is before p_start_time (ATD).');
+   end if;
+   l_from_h := case when p_from is null then null else hours_between(p_start_time, p_from) end;
+
    dbms_output.put_line('MOCK VOYAGE for ' || p_shipment_nbr || '  (' || case p_post when 'Y' then 'POSTING' else 'DRY RUN' end || ')');
    dbms_output.put_line('  ' || p_origin_name || ' -> ' || l_legs(l_n).to_name || ': '
                         || round(l_total_nm) || ' nm at ' || round(l_speed, 1) || ' kn, '
@@ -314,24 +382,37 @@ begin
    if l_n = 1 and l_legs(1).arr_h < l_total_h then
       dbms_output.put_line('  Arrives ' || round(l_total_h - l_legs(1).arr_h) || ' h early and waits at anchorage until ETA');
    end if;
+   if l_until_h < l_total_h then
+      dbms_output.put_line('  In progress: events up to ' || fmt_time(l_until_h) || ' only -- still at sea, no arrival yet');
+   elsif l_until_h > l_total_h then
+      dbms_output.put_line('  Arrives ' || fmt_time(l_total_h) || ' (' || p_arrival_status || '), then at '
+                           || l_legs(l_n).to_name || ' up to ' || fmt_time(l_until_h));
+   end if;
+   if l_from_h is not null then
+      dbms_output.put_line('  Skipping events up to ' || fmt_time(l_from_h) || ' (already posted)');
+   end if;
 
-   -- 3. One event per hour (or interval), plus every phase boundary.
-   for k in 0..floor(l_total_h) loop
+   -- 3. One event per hour (or interval), plus every phase boundary, up to
+   --    l_until_h.
+   for k in 0..floor(l_until_h) loop
       exit when l_done;
-      locate(k);
-      l_phase := l_leg_no * 2 + case when l_sailing then 1 else 0 end;
-      l_first := l_phase <> l_prev_phase;
-      l_prev_phase := l_phase;
+      -- An arrival between whole hours goes out before the hours after it.
+      if not l_arrival_done and l_total_h < k then
+         emit_arrival;
+         exit when l_done;
+      end if;
+      step(k);
+      if k = l_total_h then
+         l_arrival_done := true;
+      end if;
       if k = 0 or k = l_total_h or l_first
          or (l_sailing and mod(k, p_interval_hours) = 0)
          or (not l_sailing and mod(k, p_dwell_interval_hours) = 0) then
-         emit_current(k, k = l_total_h);
+         emit_current(k);
       end if;
    end loop;
-   -- ETA not on a whole hour after ATD: still end with the arrival itself.
-   if not l_done and l_total_h > floor(l_total_h) then
-      locate(l_total_h);
-      emit_current(l_total_h, true);
+   if not l_done and not l_arrival_done and l_total_h <= l_until_h then
+      emit_arrival;
    end if;
 
    dbms_output.put_line(l_count || ' events (' || l_moving || ' moving, ' || l_in_port || ' in port)'

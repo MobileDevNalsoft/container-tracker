@@ -27,8 +27,8 @@
 --   Absent values are left out of the payload, as in the original template.
 --
 -- QUOTA: each run costs 1 JSONCargo container call, plus 2 more (vessel finder +
---   vessel basic) when the container reports a vessel -- up to 72 calls for a
---   full 24-run job.
+--   vessel basic) while the container is aboard a vessel -- up to 72 calls for
+--   a full 24-run job.
 --
 -- FAILURE: a run that cannot get data, or that OTM rejects, RAISES -- so it
 --   shows as FAILED in USER_SCHEDULER_JOB_RUN_DETAILS with the reason, and the
@@ -63,7 +63,8 @@ CREATE OR REPLACE EDITIONABLE PROCEDURE XX_OTM_POST_D2D_TRACKING_EVENT (
    l_eta           varchar2(4000);
    l_atd           varchar2(4000);
    l_last_location varchar2(4000);
-   l_vessel        varchar2(4000);
+   l_vessel        varchar2(4000);   -- current vessel, else last: attribute18
+   l_onboard       varchar2(4000);   -- current vessel only: whose position is the container's
    l_lat           varchar2(100);
    l_lon           varchar2(100);
    l_vessel_imo    varchar2(100);
@@ -141,8 +142,9 @@ begin
              jt.eta_final_destination,
              jt.atd_origin,
              jt.last_location,
-             nvl(jt.current_vessel_name, jt.last_vessel_name)
-        into l_status, l_eta, l_atd, l_last_location, l_vessel
+             nvl(jt.current_vessel_name, jt.last_vessel_name),
+             jt.current_vessel_name
+        into l_status, l_eta, l_atd, l_last_location, l_vessel, l_onboard
         from json_table(l_response, '$.data'
                 columns (
                    container_status      varchar2(4000) path '$.container_status',
@@ -166,10 +168,13 @@ begin
    end if;
 
    -- 2. Vessel position (name -> IMO/MMSI -> lat/lon). Best effort: the event is
-   --    still worth posting without coordinates.
-   if l_vessel is not null then
+   --    still worth posting without coordinates. ONLY while the container is
+   --    aboard (JSONCargo reports a current vessel): once it is discharged
+   --    there is only a last vessel, which has sailed on -- its position is no
+   --    longer the container's, so the event goes out without "stops".
+   if l_onboard is not null then
       begin
-         l_response := jsoncargo_get('/vessel/finder?name=' || apex_util.url_encode(l_vessel));
+         l_response := jsoncargo_get('/vessel/finder?name=' || apex_util.url_encode(l_onboard));
          select jt.imo, jt.mmsi
            into l_vessel_imo, l_vessel_mmsi
            from json_table(l_response, '$.data[0]'
@@ -189,7 +194,7 @@ begin
          end if;
       exception
          when others then
-            dbms_output.put_line('[WARN] Vessel position unavailable for ' || l_vessel || ': ' || sqlerrm);
+            dbms_output.put_line('[WARN] Vessel position unavailable for ' || l_onboard || ': ' || sqlerrm);
             l_lat := null;
             l_lon := null;
       end;
