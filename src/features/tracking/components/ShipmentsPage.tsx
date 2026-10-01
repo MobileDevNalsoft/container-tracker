@@ -3,9 +3,9 @@
 // SHIPMENTS.sql). One row per shipment, with its container, customer, route,
 // schedule, cargo, truck and status alongside. Each row ends in a Track action
 // that opens the live tracking screen (LiveDetailPage), which queries
-// JSONCargo with that container number, and — in the background — starts the
-// shipment's hourly OTM tracking job (POST startDoorToDoorTracking,
-// db/XX_OTM_START_D2D_TRACKING.sql).
+// JSONCargo with that container number. That screen — not this button —
+// starts the shipment's hourly OTM tracking job, once the lookup has succeeded
+// (see LiveDetailPage), so the job always gets a carrier that works.
 import { useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router';
 import { ApiError } from '@/shared/api/api-error';
@@ -14,11 +14,12 @@ import type { BackLinkState } from '@/shared/navigation/routes';
 import { useHoverStyle } from '@/shared/ui/useHoverStyle';
 import { shippingLineForCarrierName, shippingLineLabel } from '../api/jsoncargo.types';
 import type { JsonCargoShippingLine } from '../api/jsoncargo.types';
-import { useDoorToDoorShipments, useStartDoorToDoorTracking } from '../api/otm-shipments.queries';
-import type { Measure, OtmShipment, TrackingJob } from '../api/otm-shipments.transformers';
+import { useDoorToDoorShipments } from '../api/otm-shipments.queries';
+import type { Measure, OtmShipment } from '../api/otm-shipments.transformers';
 import { CARRIERS, DAY, SEV, STATUS } from '../domain/constants';
 import { fmtD, fmtT, pretty } from '../domain/format';
 import { useTrackingStore } from '../store/tracking-store';
+import type { LiveDetailNavState } from './live-detail-nav';
 
 interface Tone {
   bg: string;
@@ -155,28 +156,10 @@ const TARGET_ICON = (
   </svg>
 );
 
-function trackingStartedMessage(job: TrackingJob): string {
-  if (job.alreadyRunning) {
-    return `Already sending hourly OTM updates for ${job.shipmentNbr} (${job.runsDone} of ${job.runsTotal} sent)`;
-  }
-  return `Hourly OTM tracking started for ${job.shipmentNbr}: ${job.runsTotal} updates over 24 hours`;
-}
-
 function TrackButton({ s }: { s: OtmShipment }): React.ReactElement {
   const navigate = useNavigate();
   const btn = useHoverStyle(TRACK_BTN, { background: '#3A5255' });
-  const flash = useTrackingStore((state) => state.flash);
   const trackContainer = useTrackingStore((state) => state.trackContainer);
-  // The toast lives in the persistent app shell, so it still shows on the
-  // live tracking screen this button navigates to.
-  const startTracking = useStartDoorToDoorTracking({
-    onSuccess: (job) => {
-      flash(trackingStartedMessage(job));
-    },
-    onError: (error) => {
-      flash(`Couldn't start hourly OTM tracking: ${error instanceof ApiError ? error.detail.message : 'unexpected error'}`);
-    },
-  });
   const { containerNbr, shippingLine } = s;
 
   if (!containerNbr || !shippingLine) {
@@ -205,8 +188,6 @@ function TrackButton({ s }: { s: OtmShipment }): React.ReactElement {
     <button
       aria-label={`Track ${containerNbr}`}
       onClick={() => {
-        // Not awaited: the live screen shouldn't wait on job creation.
-        startTracking.mutate({ shipmentNbr: s.shipmentNbr, containerNbr, shippingLine });
         // Listed on the Track page's "Recently tracked"; the live screen saves
         // its status onto the card once it loads.
         trackContainer({
@@ -219,7 +200,10 @@ function TrackButton({ s }: { s: OtmShipment }): React.ReactElement {
             route: s.sourceLocation || s.destLocation ? `${s.sourceLocation ?? '—'} → ${s.destLocation ?? '—'}` : null,
           },
         });
-        navigate(AppRoutes.liveDetail(shippingLine, containerNbr), { state: BACK_TO_SHIPMENTS });
+        // The live screen starts the hourly OTM job for this shipment once its
+        // JSONCargo lookup succeeds — with whichever carrier actually answers.
+        const state: LiveDetailNavState = { ...BACK_TO_SHIPMENTS, startTrackingFor: s.shipmentNbr };
+        navigate(AppRoutes.liveDetail(shippingLine, containerNbr), { state });
       }}
       style={btn.style}
       onMouseEnter={btn.onMouseEnter}

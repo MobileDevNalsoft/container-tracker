@@ -147,8 +147,11 @@ export function toOtmShipment(dto: OtmDoorToDoorShipmentDto): OtmShipment {
 export interface TrackingJob {
   jobName: string | null;
   shipmentNbr: string;
-  /** True when Track was pressed again while an earlier job was still running. */
+  shippingLine: string | null;
+  /** True when the shipment already had a job running with this carrier. */
   alreadyRunning: boolean;
+  /** True when a running job had a different carrier and was restarted with this one. */
+  carrierChanged: boolean;
   runsTotal: number;
   runsDone: number;
   nextRunAt: number | null;
@@ -159,7 +162,9 @@ export function toTrackingJob(dto: OtmTrackingJobDto, fallbackShipmentNbr: strin
   return {
     jobName: text(dto.job_name),
     shipmentNbr: text(dto.shipment_nbr) ?? fallbackShipmentNbr,
+    shippingLine: text(dto.shipping_line),
     alreadyRunning: dto.already_running === true,
+    carrierChanged: dto.carrier_changed === true,
     runsTotal: num(dto.runs_total) ?? 24,
     runsDone: num(dto.runs_done) ?? 0,
     nextRunAt: parseOtmTimestamp(dto.next_run),

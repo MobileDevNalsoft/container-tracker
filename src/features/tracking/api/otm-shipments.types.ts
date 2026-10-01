@@ -67,6 +67,7 @@ export interface OtmTrackingJobDto {
   container_nbr?: string;
   shipping_line?: string;
   already_running?: boolean;
+  carrier_changed?: boolean;
   runs_total?: number;
   runs_done?: number;
   next_run?: string;

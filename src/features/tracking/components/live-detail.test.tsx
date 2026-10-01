@@ -1,7 +1,7 @@
 // Proves the live detail page's full chain renders: container lookup ->
 // vessel-name resolution -> map iframe pointed at the real lat/lon.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
@@ -208,6 +208,103 @@ describe('LiveDetailPage', () => {
     expect(useTrackingStore.getState().tracked[0]).toMatchObject({
       shippingLine: 'MSC',
       snapshot: { status: 'Empty returned by Truck', eta: '2026-09-24' },
+    });
+  });
+
+  describe('hourly OTM tracking for a shipment opened from Shipments', () => {
+    const CONTAINER = 'http://localhost:3000/jsoncargo-api/api/v1/containers/:no/';
+    const START = 'http://localhost:3000/otm-api/startDoorToDoorTracking';
+    const FROM_SHIPMENTS = { backTo: '/shipments', backLabel: 'Shipments', startTrackingFor: 'SH20260930-0009' };
+    const JOB = { shipment_nbr: 'SH20260930-0009', shipping_line: 'MSC', runs_total: 24, runs_done: 0 };
+
+    afterEach(() => {
+      useTrackingStore.setState({ toast: null, tracked: [] });
+    });
+
+    it('starts the job once the lookup succeeds, with the carrier that answered', async () => {
+      const posted: unknown[] = [];
+      server.use(
+        http.get(CONTAINER, () => HttpResponse.json({ data: { container_status: 'Empty received at CY' } })),
+        http.post(START, async ({ request }) => {
+          posted.push(await request.json());
+          return HttpResponse.json({ response_code: 200, data: JOB });
+        }),
+      );
+
+      renderAt({ pathname: '/live/MSC/MSCU3486464', state: FROM_SHIPMENTS });
+
+      expect(await screen.findByText('Empty received at CY')).toBeInTheDocument();
+      await waitFor(() => {
+        expect(useTrackingStore.getState().toast).toBe('Hourly OTM tracking started for SH20260930-0009: 24 updates over 24 hours');
+      });
+      expect(posted).toEqual([{ shipment_nbr: 'SH20260930-0009', container_nbr: 'MSCU3486464', shipping_line: 'MSC' }]);
+    });
+
+    it('does not start it for a wrong carrier, then starts it with the corrected one', async () => {
+      const postedLines: string[] = [];
+      server.use(
+        http.get(CONTAINER, ({ request }) =>
+          new URL(request.url).searchParams.get('shipping_line') === 'MSC'
+            ? HttpResponse.json({ data: { container_status: 'Empty received at CY' } })
+            : HttpResponse.json({ data: { container_type: '', container_status: null, shipped_from: 'None None None' } }),
+        ),
+        http.post(START, async ({ request }) => {
+          postedLines.push((await request.json() as { shipping_line: string }).shipping_line);
+          return HttpResponse.json({ response_code: 200, data: { ...JOB, carrier_changed: true } });
+        }),
+      );
+      const user = userEvent.setup();
+
+      renderAt({ pathname: '/live/CMA_CGM/MSCU3486464', state: FROM_SHIPMENTS });
+
+      expect(await screen.findByText(/No data came back for CMA CGM/)).toBeInTheDocument();
+      expect(postedLines).toEqual([]);
+
+      await user.selectOptions(screen.getByRole('combobox'), 'MSC');
+
+      expect(await screen.findByText('Empty received at CY')).toBeInTheDocument();
+      await waitFor(() => {
+        expect(postedLines).toEqual(['MSC']);
+      });
+      await waitFor(() => {
+        expect(useTrackingStore.getState().toast).toBe(
+          'Hourly OTM tracking restarted for SH20260930-0009 with MSC: 24 updates over 24 hours',
+        );
+      });
+    });
+
+    it('starts nothing when the screen was not opened from Track in Shipments', async () => {
+      let posts = 0;
+      server.use(
+        http.get(CONTAINER, () => HttpResponse.json({ data: { container_status: 'Empty received at CY' } })),
+        http.post(START, () => {
+          posts++;
+          return HttpResponse.json({ response_code: 200, data: JOB });
+        }),
+      );
+
+      renderAt('/live/MSC/MSCU3486464');
+
+      expect(await screen.findByText('Empty received at CY')).toBeInTheDocument();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(posts).toBe(0);
+    });
+
+    it('says why when the job cannot be started', async () => {
+      server.use(
+        http.get(CONTAINER, () => HttpResponse.json({ data: { container_status: 'Empty received at CY' } })),
+        http.post(START, () =>
+          HttpResponse.json({ response_code: 404, response_message: 'SH20260930-0009 is not a door-to-door shipment.' }),
+        ),
+      );
+
+      renderAt({ pathname: '/live/MSC/MSCU3486464', state: FROM_SHIPMENTS });
+
+      await waitFor(() => {
+        expect(useTrackingStore.getState().toast).toBe(
+          "Couldn't start hourly OTM tracking: SH20260930-0009 is not a door-to-door shipment.",
+        );
+      });
     });
   });
 });

@@ -1,10 +1,11 @@
 // Proves the Shipments register against the ORDS endpoint's real envelope
 // (mocked with MSW): every row carries its shipment's details, and Track opens
 // the live tracking screen for that container under a carrier inferred from
-// the record. The first fixture row is the XXOTM_SHIPMENTS_T sample row as
+// the record — handing it the shipment to start hourly OTM tracking for, which
+// that screen does only once its lookup succeeds (live-detail.test.tsx). The first fixture row is the XXOTM_SHIPMENTS_T sample row as
 // XX_OTM_GET_DOOR_TO_DOOR_SHIPMENTS would print it.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import type { JsonBodyType } from 'msw';
@@ -12,24 +13,13 @@ import { setupServer } from 'msw/node';
 import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { backLinkFrom } from '@/shared/navigation/routes';
-import type { OtmDoorToDoorShipmentDto, OtmTrackingJobDto } from '../api/otm-shipments.types';
+import type { OtmDoorToDoorShipmentDto } from '../api/otm-shipments.types';
 import { useTrackingStore } from '../store/tracking-store';
+import { startTrackingFrom } from './live-detail-nav';
 import { ShipmentsPage } from './ShipmentsPage';
 
 const ENDPOINT = 'http://localhost:3000/otm-api/getDoorToDoorShipments';
 const START_ENDPOINT = 'http://localhost:3000/otm-api/startDoorToDoorTracking';
-
-const JOB: OtmTrackingJobDto = {
-  job_name: 'XXOTM_D2D_TRK_SH20260930_0009',
-  shipment_nbr: 'SH20260930-0009',
-  container_nbr: 'MSCU3486464',
-  shipping_line: 'MSC',
-  already_running: false,
-  runs_total: 24,
-  runs_done: 0,
-  next_run: '2026-09-30T15:00:00Z',
-  ends_at: '2026-10-01T14:00:00Z',
-};
 
 const SAMPLE: OtmDoorToDoorShipmentDto = {
   shipment_nbr: 'SH20260930-0009',
@@ -85,22 +75,21 @@ const FIXTURE: OtmDoorToDoorShipmentDto[] = [
 
 const server = setupServer();
 
-/** The list response, plus a successful tracking-job start for any Track press
- * (a test that cares about the POST registers its own, which takes precedence). */
 function serve(body: JsonBodyType, status = 200): void {
-  server.use(
-    http.get(ENDPOINT, () => HttpResponse.json(body, { status })),
-    http.post(START_ENDPOINT, () => HttpResponse.json({ response_code: 200, response_message: 'Success', data: JOB })),
-  );
+  server.use(http.get(ENDPOINT, () => HttpResponse.json(body, { status })));
 }
 
 function LiveRouteProbe(): React.ReactElement {
   const { shippingLine, no } = useParams();
-  const back = backLinkFrom(useLocation().state);
+  const state = useLocation().state as unknown;
+  const back = backLinkFrom(state);
   return (
-    <div>
-      live tracking {shippingLine} {no} · back to {back?.backTo}
-    </div>
+    <>
+      <div>
+        live tracking {shippingLine} {no} · back to {back?.backTo}
+      </div>
+      <div>start tracking for {startTrackingFrom(state) ?? 'none'}</div>
+    </>
   );
 }
 
@@ -175,13 +164,13 @@ describe('ShipmentsPage', () => {
     expect(await screen.findByText('live tracking MSC MSCU3486464 · back to /shipments')).toBeInTheDocument();
   });
 
-  it('starts the shipment’s hourly OTM tracking job with its container and carrier, and says so', async () => {
+  it('hands the live screen the shipment to start hourly tracking for, without starting it itself', async () => {
     serve({ response_code: 200, data: FIXTURE });
-    let posted: unknown;
+    let posts = 0;
     server.use(
-      http.post(START_ENDPOINT, async ({ request }) => {
-        posted = await request.json();
-        return HttpResponse.json({ response_code: 200, response_message: 'Success', data: JOB });
+      http.post(START_ENDPOINT, () => {
+        posts++;
+        return HttpResponse.json({ response_code: 200, data: {} });
       }),
     );
     const user = userEvent.setup();
@@ -189,10 +178,8 @@ describe('ShipmentsPage', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Track MSCU3486464' }));
 
-    await waitFor(() => {
-      expect(useTrackingStore.getState().toast).toBe('Hourly OTM tracking started for SH20260930-0009: 24 updates over 24 hours');
-    });
-    expect(posted).toEqual({ shipment_nbr: 'SH20260930-0009', container_nbr: 'MSCU3486464', shipping_line: 'MSC' });
+    expect(await screen.findByText('start tracking for SH20260930-0009')).toBeInTheDocument();
+    expect(posts).toBe(0);
   });
 
   it('adds the tracked container to the Track page’s recently-tracked list, with its shipment', async () => {
@@ -206,43 +193,6 @@ describe('ShipmentsPage', () => {
       no: 'MSCU3486464',
       shippingLine: 'MSC',
       shipment: { shipmentNbr: 'SH20260930-0009', customerName: 'MAERSK A/S', route: 'INVTZ → SAKAC' },
-    });
-  });
-
-  it('reports a job that is already running instead of starting another', async () => {
-    serve({ response_code: 200, data: FIXTURE });
-    server.use(
-      http.post(START_ENDPOINT, () =>
-        HttpResponse.json({ response_code: 200, data: { ...JOB, already_running: true, runs_done: 5 } }),
-      ),
-    );
-    const user = userEvent.setup();
-    renderShipments();
-
-    await user.click(await screen.findByRole('button', { name: 'Track MSCU3486464' }));
-
-    await waitFor(() => {
-      expect(useTrackingStore.getState().toast).toBe('Already sending hourly OTM updates for SH20260930-0009 (5 of 24 sent)');
-    });
-  });
-
-  it('still opens the live screen when the job cannot be started, and says why', async () => {
-    serve({ response_code: 200, data: FIXTURE });
-    server.use(
-      http.post(START_ENDPOINT, () =>
-        HttpResponse.json({ response_code: 404, response_message: 'SH20260930-0009 is not a door-to-door shipment.' }),
-      ),
-    );
-    const user = userEvent.setup();
-    renderShipments();
-
-    await user.click(await screen.findByRole('button', { name: 'Track MSCU3486464' }));
-
-    expect(await screen.findByText('live tracking MSC MSCU3486464 · back to /shipments')).toBeInTheDocument();
-    await waitFor(() => {
-      expect(useTrackingStore.getState().toast).toBe(
-        "Couldn't start hourly OTM tracking: SH20260930-0009 is not a door-to-door shipment.",
-      );
     });
   });
 

@@ -1,7 +1,9 @@
 -- ============================================================================
 -- OBJECT   : XX_OTM_START_D2D_TRACKING
--- PURPOSE  : Start hourly tracking for a door-to-door shipment -- called when a
---            user presses Track in the container-tracker Shipments table.
+-- PURPOSE  : Start hourly tracking for a door-to-door shipment. Called by the
+--            container-tracker's live tracking screen (opened from Track in the
+--            Shipments table) only once JSONCargo has answered with real data,
+--            so shipping_line is a carrier that is known to work.
 -- ENDPOINT : POST <zamil_otm module base>/startDoorToDoorTracking
 --            Handler: ORDS_START_D2D_TRACKING.sql (deploy after this).
 --            Body: { "shipment_nbr": "SH20260930-0009",
@@ -13,10 +15,13 @@
 --   all (max_runs), i.e. for the next 24 hours -- and drops itself afterwards
 --   (auto_drop). end_date at +24h is a backstop in case a run overruns.
 --
--- ONE JOB PER SHIPMENT: pressing Track again while a job is active does not
---   start a second one or restart the 24 hours; it answers with the running
---   job's schedule and "already_running": true. A job left behind DISABLED or
---   BROKEN is dropped and replaced.
+-- ONE JOB PER SHIPMENT: calling again while a job is active does not start a
+--   second one or restart the 24 hours; it answers with the running job's
+--   schedule and "already_running": true -- UNLESS the carrier differs. A
+--   different carrier means the user corrected a wrong one on the live screen,
+--   so the job is dropped and recreated with it (a fresh 24 hours) and the
+--   answer says "carrier_changed": true. A job left behind DISABLED or BROKEN is
+--   dropped and replaced.
 --
 -- TRUST: the container number is taken from XXOTM_SHIPMENTS_T, not from the
 --   request; the request's container_nbr is only checked against it. The
@@ -27,8 +32,8 @@
 -- RESPONSE (HTTP 200; response_code carries the outcome):
 --   200 { "response_code": 200, "response_message": "...",
 --         "data": { "job_name", "shipment_nbr", "container_nbr",
---                   "shipping_line", "already_running", "runs_total",
---                   "runs_done", "next_run", "ends_at" } }
+--                   "shipping_line", "already_running", "carrier_changed",
+--                   "runs_total", "runs_done", "next_run", "ends_at" } }
 --   400 bad or missing input   404 not a door-to-door shipment   500 error
 --
 -- PRIVILEGE: the owning schema needs CREATE JOB.
@@ -57,6 +62,8 @@ CREATE OR REPLACE EDITIONABLE PROCEDURE XX_OTM_START_D2D_TRACKING (
    l_job           varchar2(128);
    l_state         varchar2(30);
    l_already       boolean := false;
+   l_job_line      varchar2(100);
+   l_carrier_changed boolean := false;
    l_next_run      timestamp with time zone;
    l_end           timestamp with time zone;
    l_run_count     number;
@@ -147,10 +154,29 @@ begin
    end;
 
    if l_state in ('SCHEDULED', 'RUNNING', 'RETRY SCHEDULED') then
-      l_already := true;
-   else
+      -- The running job's carrier is its 3rd argument. A different (verified)
+      -- carrier means the job's one was wrong: restart with the right one.
+      begin
+         select value
+           into l_job_line
+           from user_scheduler_job_args
+          where job_name = l_job
+            and argument_position = 3;
+      exception
+         when no_data_found then
+            l_job_line := null;
+      end;
+      if l_job_line is null or l_job_line = l_line then
+         l_already := true;
+      else
+         l_carrier_changed := true;
+      end if;
+   end if;
+
+   if not l_already then
       if l_state is not null then
-         -- DISABLED / BROKEN / COMPLETED-but-not-dropped: replace it.
+         -- DISABLED / BROKEN / COMPLETED-but-not-dropped, or a carrier change:
+         -- replace it. force => true also stops a run that is mid-flight.
          dbms_scheduler.drop_job(l_job, force => true);
       end if;
       begin
@@ -164,7 +190,7 @@ begin
             end_date            => systimestamp + interval '1' day,
             enabled             => false,
             auto_drop           => true,
-            comments            => 'Hourly OTM CONTAINER_TRACKING events for door-to-door shipment '
+            comments            => 'Hourly OTM LIVE_TRACKING events for door-to-door shipment '
                                    || l_shipment_nbr || ' (' || l_cont_no || ', ' || l_line || ')'
          );
          dbms_scheduler.set_job_argument_value(l_job, 1, l_shipment_nbr);
@@ -201,6 +227,9 @@ begin
    apex_json.write('response_message',
       case when l_already
            then 'Already sending hourly tracking updates for ' || l_shipment_nbr
+           when l_carrier_changed
+           then 'Hourly tracking restarted for ' || l_shipment_nbr || ' with ' || l_line || ': '
+                || c_runs || ' updates over the next 24 hours'
            else 'Hourly tracking started for ' || l_shipment_nbr || ': ' || c_runs || ' updates over the next 24 hours'
       end);
    apex_json.open_object('data');
@@ -209,6 +238,7 @@ begin
    apex_json.write('container_nbr',   l_cont_no);
    apex_json.write('shipping_line',   l_line);
    apex_json.write('already_running', l_already);
+   apex_json.write('carrier_changed', l_carrier_changed);
    apex_json.write('runs_total',      c_runs);
    apex_json.write('runs_done',       nvl(l_run_count, 0));
    apex_json.write('next_run',        iso(l_next_run));

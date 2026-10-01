@@ -6,7 +6,7 @@
 // (`/tracking/:id`): that page renders the sample dataset's invented
 // 17-milestone lifecycle, which has no equivalent here — this page shows
 // only what the live API actually returned.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router';
 import { AppRoutes, backLinkFrom } from '@/shared/navigation/routes';
 import { ApiError } from '@/shared/api/api-error';
@@ -17,7 +17,10 @@ import type { NearbyPort } from '../api/jsoncargo.transformers';
 import { JSONCARGO_SHIPPING_LINES, shippingLineLabel } from '../api/jsoncargo.types';
 import type { JsonCargoShippingLine } from '../api/jsoncargo.types';
 import { pretty } from '../domain/format';
+import { useStartDoorToDoorTracking } from '../api/otm-shipments.queries';
+import type { TrackingJob } from '../api/otm-shipments.transformers';
 import { useTrackingStore } from '../store/tracking-store';
+import { startTrackingFrom } from './live-detail-nav';
 
 function isShippingLine(value: string | undefined): value is JsonCargoShippingLine {
   return !!value && (JSONCARGO_SHIPPING_LINES as readonly string[]).includes(value);
@@ -68,6 +71,16 @@ function buildMapSrc(params: {
 const FIELD_LABEL_STYLE = { fontSize: '11px', color: '#64748B', marginBottom: '3px' } as const;
 const FIELD_VALUE_STYLE = { fontSize: '13px', color: '#1E293B' } as const;
 
+function trackingJobMessage(job: TrackingJob): string {
+  if (job.alreadyRunning) {
+    return `Already sending hourly OTM updates for ${job.shipmentNbr} (${job.runsDone} of ${job.runsTotal} sent)`;
+  }
+  if (job.carrierChanged) {
+    return `Hourly OTM tracking restarted for ${job.shipmentNbr} with ${job.shippingLine?.replace(/_/g, ' ') ?? 'the new carrier'}: ${job.runsTotal} updates over 24 hours`;
+  }
+  return `Hourly OTM tracking started for ${job.shipmentNbr}: ${job.runsTotal} updates over 24 hours`;
+}
+
 export function LiveDetailPage(): React.ReactElement {
   const routeParams = useParams<{ shippingLine: string; no: string }>();
   const navigate = useNavigate();
@@ -95,6 +108,31 @@ export function LiveDetailPage(): React.ReactElement {
   useEffect(() => {
     if (data && !isEmpty && shippingLine) recordSnapshot(no, toTrackedSnapshot(data, dataUpdatedAt), shippingLine);
   }, [data, isEmpty, shippingLine, dataUpdatedAt, no, recordSnapshot]);
+
+  // Hourly OTM tracking for a door-to-door shipment starts HERE, not on the
+  // Track press that opened this screen: only once JSONCargo has answered with
+  // real data, so the job gets a carrier that is known to work. Correcting the
+  // carrier above sends it again with the new one, and the server restarts the
+  // job with it. The ref (not state) stops StrictMode's double effect run, or
+  // any re-render, from sending the same request twice.
+  const trackingShipmentNbr = startTrackingFrom(location.state);
+  const flash = useTrackingStore((s) => s.flash);
+  const { mutate: startTrackingJob } = useStartDoorToDoorTracking({
+    onSuccess: (job) => {
+      flash(trackingJobMessage(job));
+    },
+    onError: (err) => {
+      flash(`Couldn't start hourly OTM tracking: ${err instanceof ApiError ? err.detail.message : 'unexpected error'}`);
+    },
+  });
+  const trackingRequestedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!trackingShipmentNbr || !data || isEmpty || !shippingLine) return;
+    const key = `${trackingShipmentNbr}|${shippingLine}`;
+    if (trackingRequestedFor.current === key) return;
+    trackingRequestedFor.current = key;
+    startTrackingJob({ shipmentNbr: trackingShipmentNbr, containerNbr: no, shippingLine });
+  }, [trackingShipmentNbr, data, isEmpty, shippingLine, no, startTrackingJob]);
   const vesselName = useMemo(() => (data ? data.currentVessel || data.lastVessel : null), [data]);
   const vesselQuery = useVesselPositionByName(vesselName, !!vesselName && !isEmpty);
   const resolvedPosition = vesselQuery.data?.position ?? null;

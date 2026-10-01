@@ -6,10 +6,14 @@
 --
 -- DEPLOY ORDER (whole feature):
 --   1. this file (sections A-B)
---   2. XX_OTM_POST_D2D_TRACKING_EVENT.sql -- after putting the JSONCargo API key
+--   2. XX_OTM_LIVE_TRACKING_PAYLOAD.sql   (shared payload builder)
+--   3. XX_OTM_SEND_TRACKING_EVENT.sql     (shared OTM post + log)
+--   4. XX_OTM_POST_D2D_TRACKING_EVENT.sql -- after putting the JSONCargo API key
 --      into its c_jsoncargo_api_key constant
---   3. XX_OTM_START_D2D_TRACKING.sql
---   4. ORDS_START_D2D_TRACKING.sql
+--   5. XX_OTM_START_D2D_TRACKING.sql
+--   6. ORDS_START_D2D_TRACKING.sql
+--   Optional, for backfilling delivered shipments with mock events:
+--   7. XX_OTM_MOCK_VOYAGE_EVENTS.sql      (run it via MOCK_VOYAGE_EXAMPLE.sql)
 -- ============================================================================
 
 -- ---------------------------------------------------------------------------
@@ -54,8 +58,9 @@
 -- ---------------------------------------------------------------------------
 -- set serveroutput on
 -- exec xx_otm_post_d2d_tracking_event('SH20260930-0009', 'MSCU3486464', 'MSC');
--- select created_date, request_payload, response_payload
+-- select creation_date, request_payload, response_payload_clob
 --   from xx_ws_payloads_t
---  where status_code_gid = 'NAQLEEN.CONTAINER_TRACKING'
---  order by created_date desc
+--  where interface_doc_type = 'LIVE_TRACKING'
+--    and interface_doc_number = 'SH20260930-0009'
+--  order by creation_date desc
 --  fetch first 5 rows only;
