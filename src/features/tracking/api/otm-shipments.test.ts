@@ -21,13 +21,21 @@ describe('parseOtmTimestamp', () => {
 });
 
 describe('guessShippingLine', () => {
-  it('prefers the container owner prefix over the customer', () => {
-    expect(guessShippingLine('MSCU3486464', 'MAERSK A/S')).toBe('MSC');
+  it('takes the carrier from the customer, whatever the container prefix says', () => {
+    expect(guessShippingLine('TCLU2763756', 'MSC')).toBe('MSC');
+    expect(guessShippingLine('FCIU5940327', 'MSC')).toBe('MSC');
+    expect(guessShippingLine('MSCU3486464', 'MAERSK A/S')).toBe('MAERSK');
+    expect(guessShippingLine('FFAU4917990', 'CMA CGM')).toBe('CMA_CGM');
+    expect(guessShippingLine(null, 'Hapag-Lloyd AG')).toBe('HAPAG_LLOYD');
   });
 
-  it('falls back to a customer that names a shipping line', () => {
-    expect(guessShippingLine('TEMU1234567', 'MAERSK A/S')).toBe('MAERSK');
-    expect(guessShippingLine(null, 'Hapag-Lloyd AG')).toBe('HAPAG_LLOYD');
+  it('uses only the customer when there is one: a customer that is not a shipping line gives no guess', () => {
+    expect(guessShippingLine('MSCU3486464', 'Nalsoft Trading')).toBeNull();
+  });
+
+  it('falls back to the owner prefix only when the shipment has no customer', () => {
+    expect(guessShippingLine('TCLU2763756', null)).toBe('ONE');
+    expect(guessShippingLine('MSCU3486464', '   ')).toBe('MSC');
   });
 
   it('does not read a bare "ONE" in a company name as Ocean Network Express', () => {

@@ -129,7 +129,8 @@ describe('ShipmentsPage', () => {
 
     const row = await rowFor('SH20260930-0009');
     expect(row.getByText('MSCU 348 6464')).toBeInTheDocument();
-    expect(row.getByText('20GP · MSC')).toBeInTheDocument();
+    // The customer (MAERSK A/S) decides the carrier, not the MSCU prefix.
+    expect(row.getByText('20GP · MAERSK')).toBeInTheDocument();
     expect(row.getByText('Liner A1464 · Voy TEST')).toBeInTheDocument();
     expect(row.getByText('BKG TEST')).toBeInTheDocument();
     expect(row.getByText('TRANSPORT · FFD · NON MONTHLY')).toBeInTheDocument();
@@ -154,14 +155,14 @@ describe('ShipmentsPage', () => {
     expect(screen.getByText(/4 door-to-door shipments from OTM · 2 trackable live via JSONCargo/)).toBeInTheDocument();
   });
 
-  it('opens the live tracking screen for the container, with the carrier from its owner prefix', async () => {
+  it('opens the live tracking screen for the container, with the carrier its customer names', async () => {
     serve({ response_code: 200, data: FIXTURE });
     const user = userEvent.setup();
     renderShipments();
 
     await user.click(await screen.findByRole('button', { name: 'Track MSCU3486464' }));
 
-    expect(await screen.findByText('live tracking MSC MSCU3486464 · back to /shipments')).toBeInTheDocument();
+    expect(await screen.findByText('live tracking MAERSK MSCU3486464 · back to /shipments')).toBeInTheDocument();
   });
 
   it('hands the live screen the shipment to start hourly tracking for, without starting it itself', async () => {
@@ -191,12 +192,12 @@ describe('ShipmentsPage', () => {
 
     expect(useTrackingStore.getState().tracked[0]).toMatchObject({
       no: 'MSCU3486464',
-      shippingLine: 'MSC',
+      shippingLine: 'MAERSK',
       shipment: { shipmentNbr: 'SH20260930-0009', customerName: 'MAERSK A/S', route: 'INVTZ → SAKAC' },
     });
   });
 
-  it('falls back to a customer that is itself a shipping line when the prefix is unknown', async () => {
+  it('uses the customer as the carrier when the container prefix is unknown too', async () => {
     serve({ response_code: 200, data: FIXTURE });
     const user = userEvent.setup();
     renderShipments();

@@ -172,7 +172,9 @@ function TrackButton({ s }: { s: OtmShipment }): React.ReactElement {
           title={
             !containerNbr
               ? 'OTM has no container number on this shipment yet'
-              : "Couldn't tell the carrier from the container prefix or the customer, so there's no live lookup to make"
+              : s.customerName
+                ? `The customer (${s.customerName}) isn't a shipping line JSONCargo can track, so there's no carrier to look this up with`
+                : "No customer on this shipment, and the container prefix doesn't name a carrier JSONCargo can track"
           }
           style={{ ...TRACK_BTN, background: '#E1EAEA', color: '#94A3B8', cursor: 'not-allowed' }}
         >

@@ -95,16 +95,21 @@ const CUSTOMER_LINE_PATTERNS: Array<[RegExp, JsonCargoShippingLine]> = [
 ];
 
 /** OTM records no carrier for a door-to-door move, so the live lookup's
- * shipping line is inferred: first from the container's ISO 6346 owner prefix
- * (the same guess the Track search makes), else from a customer that is
- * itself a shipping line (`MAERSK A/S`). Either can be wrong — the live
- * tracking screen marks it as guessed and lets the user switch carrier. */
+ * shipping line is inferred. When the shipment has a customer, the customer's
+ * name is the ONLY source (`MSC`, `MAERSK A/S`): the box's ISO 6346 owner
+ * prefix names who registered it, not who is moving it, and leased boxes make
+ * it disagree with the customer. A customer that isn't a JSONCargo-supported
+ * line therefore gives no guess. Only a shipment with no customer at all
+ * falls back to the owner prefix (the same guess the Track search makes).
+ * Either can still be wrong — the live tracking screen marks it as guessed and
+ * lets the user switch carrier. */
 export function guessShippingLine(containerNbr: string | null, customerName: string | null): JsonCargoShippingLine | null {
+  const customer = customerName?.trim().toUpperCase();
+  if (customer) {
+    return CUSTOMER_LINE_PATTERNS.find(([pattern]) => pattern.test(customer))?.[1] ?? null;
+  }
   const owner = containerNbr ? OWNER[containerNbr.slice(0, 4)] : undefined;
-  const fromPrefix = owner ? shippingLineForCarrierName(owner) : null;
-  if (fromPrefix) return fromPrefix;
-  const customer = customerName?.toUpperCase() ?? '';
-  return CUSTOMER_LINE_PATTERNS.find(([pattern]) => pattern.test(customer))?.[1] ?? null;
+  return owner ? shippingLineForCarrierName(owner) : null;
 }
 
 export function toOtmShipment(dto: OtmDoorToDoorShipmentDto): OtmShipment {
